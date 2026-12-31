@@ -1,0 +1,18 @@
+m--=XyZ
+--XyZ
+Content-Disposition: form-data; name="a"
+
+1
+--XyZ
+Content-Disposition: form-data; name="a"
+
+2
+--XyZ
+Content-Disposition: form-data; name="f"; filename="n"
+
+x
+--XyZ
+Content-Disposition: form-data; name="f"; filename="n"
+
+yy
+--XyZ--

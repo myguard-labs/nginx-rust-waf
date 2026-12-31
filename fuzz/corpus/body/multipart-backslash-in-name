@@ -1,0 +1,6 @@
+m--=XyZ
+--XyZ
+Content-Disposition: form-data; name="a\"b\\c\d"
+
+1
+--XyZ--
