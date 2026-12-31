@@ -501,6 +501,22 @@ fn a_long_list_of_slashes_takes_linear_time() {
     assert_eq!(targets.len(), count);
 }
 
+/// Many macros in one text. Each of them could start a selector `/.../`, and searching the
+/// rest of the text again for its end would take hours here.
+#[test]
+fn a_long_text_of_macros_takes_linear_time() {
+    let count = 1 << 18;
+    for (unit, end) in [("%{tx.a}", ""), ("%{tx./a}", ""), ("%{tx./a}", " /}")] {
+        let text = format!(
+            "SecAction \"id:1,phase:2,pass,setvar:'tx.b={}{end}'\"\n",
+            unit.repeat(count)
+        );
+        let loaded = loaded(&text);
+        assert_eq!(loaded.report.skips, [], "{unit}{end}");
+        assert!(!loaded.rules.is_empty(), "{unit}{end}");
+    }
+}
+
 fn reports(of: &Loaded) -> Vec<String> {
     of.report.skips.iter().map(ToString::to_string).collect()
 }
@@ -1438,6 +1454,19 @@ fn a_name_in_a_message_has_no_control_characters() {
         let error = run(text.as_bytes(), &MemoryLoader::new()).expect_err(&text);
         assert_eq!(error.message, expected);
     }
+    // U+2028 and U+2029 end a line in some log viewers, in a quoted name and in a file name.
+    let first = Source {
+        name: "m\u{2028}n".into(),
+        bytes: "Include \"a\u{2028}b\u{2029}c\"\n".as_bytes().into(),
+    };
+    let error = load(
+        first,
+        &MemoryLoader::new(),
+        &Support::crs(),
+        &Limits::default(),
+    )
+    .expect_err("missing include");
+    assert_eq!(error.to_string(), "m n:1: cannot include a b c: not found");
 }
 
 /// The name of the file with the problem, in an error and in the report.
@@ -1478,5 +1507,88 @@ fn a_directive_between_the_links_of_a_chain() {
         assert_eq!(loaded.rules.len(), rules, "{operator}");
         let first = loaded.rules.links[0].exclusions;
         assert_eq!(loaded.rules.targets.get(first).len(), 1, "{operator}");
+    }
+}
+
+/// An argument without a macro that expands is what libmodsecurity 3.0.19 compares.
+#[test]
+fn an_operator_argument_with_percent_signs() {
+    for (written, read) in [
+        ("@streq x%{}", &b"x"[..]),
+        ("@contains a%{}b", b"ab"),
+        ("@rx %{}", b""),
+        ("@streq %%{tx.a}", b"%%{tx.a}"),
+        ("@rx %{2}", b"%{2}"),
+    ] {
+        let loaded = loaded(&format!(
+            "SecRule ARGS \"{written}\" \"id:1,phase:2,pass\"\n"
+        ));
+        assert_eq!(loaded.report.skips, [], "{written}");
+        assert_eq!(argument(&loaded, 0).1, read, "{written}");
+        let operator = loaded.rules.links[0].operator.unwrap() as usize;
+        assert_eq!(loaded.rules.operators[operator].macros, None, "{written}");
+    }
+}
+
+/// A rule is found by its message as it is read, and by the same spelling.
+#[test]
+fn a_message_with_an_empty_macro_is_found() {
+    for (name, left) in [("ab", 0), ("a%{}b", 0), ("a", 1)] {
+        let loaded = loaded(&format!(
+            "SecAction \"id:1,phase:2,pass,msg:'a%{{}}b'\"\nSecRuleRemoveByMsg \"{name}\"\n"
+        ));
+        assert_eq!(loaded.rules.links.len(), left, "{name}");
+    }
+}
+
+/// A selector `/.../` in a macro is a regular expression in libmodsecurity 3.0.19. A
+/// name is not read in its place: the rule is left out and reported.
+#[test]
+fn a_regular_expression_in_a_macro_is_not_supported() {
+    for written in [
+        "%{tx./^ab/}",
+        "%{TX:/b/}",
+        "%{tx./a}b/}",
+        "%{tx./a/x/}",
+        "%{request_headers./x-/}",
+        "%{args./a/}",
+    ] {
+        for rule in [
+            format!("SecRule ARGS \"@streq {written}\" \"id:7,phase:2,pass\""),
+            format!("SecAction \"id:7,phase:2,pass,msg:'{written}'\""),
+            format!("SecAction \"id:7,phase:2,pass,setvar:'tx.b={written}'\""),
+            format!("SecAction \"id:7,phase:2,pass,setvar:'tx.{written}=1'\""),
+        ] {
+            let loaded = loaded(&format!("\n{rule}\n"));
+            let skips = &loaded.report.skips;
+            assert_eq!(skips.len(), 1, "{rule}");
+            assert_eq!(
+                (skips[0].id, skips[0].rules, skips[0].line, skips[0].reason),
+                (Some(7), 1, 2, Unsupported::Macro),
+                "{rule}"
+            );
+            assert_eq!(skips[0].item, written, "{rule}");
+            assert_eq!(skips[0].file, "main.conf", "{rule}");
+            assert!(loaded.rules.is_empty(), "{rule}");
+        }
+    }
+    // The blank ends the search for the first macro only.
+    let two = loaded("SecAction \"id:7,phase:2,pass,setvar:'tx.b=%{tx./a} %{tx./b/}'\"\n");
+    assert_eq!(two.report.skips.len(), 1);
+    assert_eq!(two.report.skips[0].item, "%{tx./b/}");
+    // These are names.
+    for written in [
+        "%{tx./}",
+        "%{tx./a}",
+        "%{tx.a/}",
+        "%{tx.//}",
+        "%{tx./a/b}",
+        "%{tx./a} /}",
+        "%{tx./ /}",
+    ] {
+        let loaded = loaded(&format!(
+            "SecAction \"id:7,phase:2,pass,setvar:'tx.b={written}'\"\n"
+        ));
+        assert_eq!(loaded.report.skips, [], "{written}");
     }
 }

@@ -4,6 +4,8 @@
 //! Splits a list of variables: `ARGS|!ARGS:foo|&TX:'bar'|REQUEST_HEADERS:/^x-/`, and the
 //! `%{...}` macros in other texts.
 
+use std::borrow::Cow;
+
 use memchr::{memchr, memchr_iter, memmem, memrchr, memrchr_iter};
 
 use super::error::{Syntax, show, syntax};
@@ -228,6 +230,8 @@ pub(crate) struct Pieces<'a> {
     rest: &'a [u8],
     /// Number of bytes after the last closing brace. There is no macro in them.
     tail: usize,
+    /// A selector `/.../` that starts with this many bytes left, or more, has no end.
+    no_regex: usize,
     next: Option<Piece<'a>>,
 }
 
@@ -236,29 +240,72 @@ impl<'a> Pieces<'a> {
         Self {
             rest: text,
             tail: text.len() - memrchr(b'}', text).unwrap_or(0),
+            no_regex: usize::MAX,
             next: None,
         }
     }
 }
 
+/// The `}` behind a selector `/.../`, which libmodsecurity reads as a regular
+/// expression. It can hold `}` and `/`, but no blank, `|` or quote. `no_regex` is that of
+/// `Pieces`: without it, every macro would search the rest of the text again.
+fn regex_selector(key: &[u8], no_regex: &mut usize) -> Option<usize> {
+    let is_end = |b: &u8| b" |\t\"\r\n".contains(b);
+    // The expression is not empty: `//` is a name.
+    let [b'/', first, rest @ ..] = key else {
+        return None;
+    };
+    if is_end(first) || rest.len() >= *no_regex {
+        return None;
+    }
+    for (at, byte) in rest.iter().enumerate() {
+        if is_end(byte) {
+            *no_regex = rest.len() - at;
+            return None;
+        }
+        if rest[at..].starts_with(b"/}") {
+            return Some(at + 3);
+        }
+    }
+    *no_regex = 0;
+    None
+}
+
+/// What is left after a macro. libmodsecurity drops a `%` that comes right after one
+/// and starts no macro itself.
+fn after_macro(rest: &[u8]) -> &[u8] {
+    match rest {
+        [b'%', next @ ..] if next.first() != Some(&b'{') => next,
+        _ => rest,
+    }
+}
+
 /// The macro after `%{`, and its length without the closing brace.
-fn read_macro<'a>(text: &'a [u8], inner: &'a [u8]) -> Option<(Piece<'a>, usize)> {
+fn read_macro<'a>(
+    text: &'a [u8],
+    inner: &'a [u8],
+    no_regex: &mut usize,
+) -> Option<(Piece<'a>, usize)> {
     let len = inner.iter().position(|&b| !is_word(b))?;
     let (name, rest) = inner.split_at(len);
     if !name.first()?.is_ascii_alphabetic() {
         return None;
     }
-    let (key, end) = match rest {
-        [b'}', ..] => (None, len),
+    let (var, key, end) = match rest {
+        [b'}', ..] => (Var::from_name(name), None, len),
+        // No variable: the macro is not supported.
+        [b'.' | b':', key @ ..] if let Some(end) = regex_selector(key, no_regex) => {
+            (None, None, len + 1 + end)
+        }
         [b'.' | b':', key @ ..] => {
             let key = &key[..memchr(b'}', key)?];
-            (Some(key), len + 1 + key.len())
+            (Var::from_name(name), Some(key), len + 1 + key.len())
         }
         _ => return None,
     };
     let piece = Piece::Macro {
         text: &text[..end + 3],
-        var: Var::from_name(name),
+        var,
         key,
     };
     Some((piece, end))
@@ -271,28 +318,54 @@ impl<'a> Iterator for Pieces<'a> {
         if let Some(piece) = self.next.take() {
             return Some(piece);
         }
-        let text = self.rest;
-        if text.is_empty() {
-            return None;
-        }
-        let search = &text[..text.len().saturating_sub(self.tail)];
-        for at in memmem::find_iter(search, b"%{") {
-            let escapes = text[..at].iter().rev().take_while(|&&b| b == b'\\').count();
-            if escapes % 2 == 1 {
-                continue;
+        'rest: loop {
+            let text = self.rest;
+            if text.is_empty() {
+                return None;
             }
-            if let Some((piece, len)) = read_macro(&text[at..], &text[at + 2..]) {
-                self.rest = &text[at + len + 3..];
-                if at == 0 {
-                    return Some(piece);
+            let search = &text[..text.len().saturating_sub(self.tail)];
+            for at in memmem::find_iter(search, b"%{") {
+                let before = |byte| text[..at].iter().rev().take_while(|&&b| b == byte).count();
+                // `\%{` is text, and so is `%%{`: the two `%` are a pair.
+                if before(b'\\') % 2 == 1 || before(b'%') % 2 == 1 {
+                    continue;
                 }
-                self.next = Some(piece);
-                return Some(Piece::Literal(&text[..at]));
+                // `%{}` stands for nothing.
+                if text.get(at + 2) == Some(&b'}') {
+                    self.rest = after_macro(&text[at + 3..]);
+                    if at == 0 {
+                        continue 'rest;
+                    }
+                    return Some(Piece::Literal(&text[..at]));
+                }
+                if let Some((piece, len)) =
+                    read_macro(&text[at..], &text[at + 2..], &mut self.no_regex)
+                {
+                    self.rest = after_macro(&text[at + len + 3..]);
+                    if at == 0 {
+                        return Some(piece);
+                    }
+                    self.next = Some(piece);
+                    return Some(Piece::Literal(&text[..at]));
+                }
             }
+            self.rest = &[];
+            return Some(Piece::Literal(text));
         }
-        self.rest = &[];
-        Some(Piece::Literal(text))
     }
+}
+
+/// The text of `pieces` when there is no macro in it, in one piece.
+pub(crate) fn literal_text(text: &[u8]) -> Option<Cow<'_, [u8]>> {
+    let mut all = Cow::Borrowed(&b""[..]);
+    for piece in Pieces::new(text) {
+        match piece {
+            Piece::Literal(part) if all.is_empty() => all = Cow::Borrowed(part),
+            Piece::Literal(part) => all.to_mut().extend_from_slice(part),
+            Piece::Macro { .. } => return None,
+        }
+    }
+    Some(all)
 }
 
 /// Number of lines that end in `text`.

@@ -60,6 +60,7 @@ mod rules;
 mod support;
 mod target;
 
+pub(crate) use error::printable;
 pub use error::{Error, Skip, Unsupported};
 pub use loader::{Loader, MemoryLoader, Source, wildcard_match};
 pub use pool::{Id, Pool};
