@@ -106,9 +106,12 @@ probe() {
     curl -sS --fail --max-time 10 "$URL/__probe" || fail "no answer from the probe"
 }
 
-# field <snapshot> <name>
+# field <snapshot> <name>. Every field is a count; the probe gives -1 for one it cannot read.
 field() {
-    jq -er "$2" <<<"$1" || fail "no $2 in the probe: $1"
+    local value
+    value="$(jq -er "$2" <<<"$1")" || fail "no $2 in the probe: $1"
+    [[ $value =~ ^[0-9]+$ ]] || fail "$2 is not a count in the probe: $1"
+    echo "$value"
 }
 
 # same <when> <snapshot> <snapshot> <name>...: these fields are there and did not change.

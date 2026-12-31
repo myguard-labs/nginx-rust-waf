@@ -53,7 +53,7 @@ build_control() {
         xargs -0 cp --parents --no-preserve=timestamps -t "$copy" --)
     file="$copy/crates/module/src/handler.rs"
     if [ -n "$1" ]; then
-        LINE="$1" awk '{ print } index($0, "fn inspect(request: ") == 1 { print ENVIRON["LINE"] }' \
+        LINE="$1" awk '{ print } index($0, "unsafe fn start(r: ") == 1 { print ENVIRON["LINE"] }' \
             "$file" >"$file.new"
         mv "$file.new" "$file"
         [ "$(grep -cxF -- "$1" "$file")" -eq 1 ] || fail "no place to plant a leak in handler.rs"
