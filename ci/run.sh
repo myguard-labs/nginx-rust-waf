@@ -284,8 +284,9 @@ stage_nginx() {
     mkdir -p "$ROOT/.build"
     (
         local tarball="$ROOT/.build/nginx-$NGINX_MAINLINE.tar.gz"
-        # The live test uses HTTP/2 and subrequests.
-        local options=(--with-compat --with-http_v2_module --with-http_addition_module)
+        # The tests use HTTP/2, subrequests, auth_request and PUT with dav.
+        local options=(--with-compat --with-http_v2_module --with-http_addition_module
+            --with-http_auth_request_module --with-http_dav_module)
         local stamp="$NGINX_MAINLINE_SHA256 ${options[*]}"
         # One at a time, also with nginx-pin: they share the download.
         flock 9

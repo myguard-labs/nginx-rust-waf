@@ -775,6 +775,35 @@ fn a_full_tx_store_has_a_place_for_the_flags_of_the_body() {
     }
 }
 
+/// Whoever reads the body can stop before its end. The rules can see that, and the log too.
+#[test]
+fn a_body_that_was_cut_is_told() {
+    let engine = engine(r#"SecRule TX:waf_inbound_data_error "@eq 1" "id:1,phase:2,pass""#);
+    for cut in [false, true] {
+        let head = Head {
+            method: b"POST",
+            target: b"/",
+            protocol: b"HTTP/1.1",
+            remote_addr: b"192.0.2.1",
+            unique_id: b"id",
+        };
+        let none: [(&[u8], &[u8]); 0] = [];
+        let mut transaction = Transaction::new(Arc::clone(&engine), &head, none);
+        transaction.request_headers();
+        if cut {
+            transaction.body_cut();
+        }
+        transaction.request_body(b"a=1");
+        let events = if cut {
+            vec![(Flag::InboundData, None)]
+        } else {
+            vec![]
+        };
+        assert_eq!(flag_events(&transaction), events);
+        assert_eq!(ids(&transaction), if cut { vec![1] } else { vec![] });
+    }
+}
+
 /// `@detectSQLi` gives up on this value. That is no match, also not with "!", but not
 /// silent, and each link says it.
 #[test]

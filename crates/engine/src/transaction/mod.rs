@@ -174,6 +174,14 @@ impl Transaction {
         self.run(1, &Body::default());
     }
 
+    /// Tells the rules that [`Transaction::request_body`] gets only the start of the body.
+    /// Call it before that.
+    pub fn body_cut(&mut self) {
+        let mut flags = Flags::default();
+        flags.insert(Flag::InboundData);
+        self.state.read_flags(&self.request, flags);
+    }
+
     /// Parses the whole body, empty when there is none, and runs the rules of phase 2.
     /// Call it once. After `ctl:ruleEngine=Off` the body is not read: no rule and no
     /// check runs, and nothing is reported about it.

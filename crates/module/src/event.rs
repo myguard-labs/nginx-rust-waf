@@ -54,8 +54,9 @@ impl Display for Line<'_> {
     }
 }
 
-/// Whether the event says that the body has an error. When the body was not read, that is not
-/// so: the engine got an empty one, and an empty XML document is an error.
+/// Whether the event says that the body has an error. When the engine did not get the body as
+/// it was sent, that is not so: the end of a JSON text is missing after a cut, and an XML
+/// document that nginx has thrown away is an empty one.
 pub fn is_body_error(event: &Event, rules: &RuleSet) -> bool {
     match event {
         Event::Rule(message) => {
