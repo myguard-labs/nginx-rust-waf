@@ -29,6 +29,11 @@ bench gets detention.
   an empty object or array gives no argument, so its key is not inspected.
 - [`operators`](../crates/engine/src/operators/mod.rs) has the operators of the
   CRS (`@rx`, `@pm` and so on).
+- [`program`](../crates/engine/src/program/mod.rs) prepares a loaded rule set
+  once, before the first request. Operators and key expressions are compiled
+  then and never during a request, so a rule with one that is refused, `@rx`
+  with a macro included, is switched off with its whole chain and reported with
+  file and line.
 - [`request`](../crates/engine/src/request/mod.rs) gives the values of a request
   head as rules see them: URI, headers, cookies and arguments. What is over a
   limit is left out and sets a flag.
