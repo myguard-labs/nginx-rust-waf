@@ -35,14 +35,14 @@ binary signature.
 ## Run the checks
 
 ```sh
-ci/install-tools.sh lint deny
+ci/install-tools.sh lint deny fuzz
 ci/run.sh
 ```
 
 This assumes you installed the build prerequisites in the lab above. CI runs on
 pull requests and can also be started by hand. Its `gate` requires the build and
-test, lint, dependency, and CodeQL jobs to succeed. The CI badge tracks pull
-request runs. The CodeQL badge tracks `master`.
+test, lint, fuzz replay, dependency, and CodeQL jobs to succeed. The CI badge
+tracks pull request runs. The CodeQL badge tracks `master`.
 
 To enable the repository's pre-commit hook for staged changes.
 

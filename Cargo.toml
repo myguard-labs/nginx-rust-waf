@@ -4,6 +4,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/engine", "crates/module"]
+# Its own workspace: it needs a nightly Rust, see fuzz/Cargo.toml.
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"

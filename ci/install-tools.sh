@@ -5,10 +5,11 @@
 # Installs what a bare runner may lack. Third-party actions are not allowed in this
 # organisation, so downloads are pinned in .github/versions.env.
 #
-#   ci/install-tools.sh <build|rust|lint|deny>...
+#   ci/install-tools.sh <build|rust|lint|deny|fuzz|i686|coverage>...
 #
 # build: what nginx and the module need from Debian, and the pinned Rust.
 # rust: the pinned Rust only. lint: the pinned Rust and the linters. deny: cargo-deny.
+# fuzz: the pinned Rust and nightly. i686: the 32-bit target. coverage: cargo-llvm-cov.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -74,6 +75,7 @@ install_lint() {
     command -v pipx >/dev/null || packages+=(pipx)
     python3 -I -c 'import yaml' 2>/dev/null || packages+=(python3-yaml)
     command -v jq >/dev/null || packages+=(jq)
+    command -v gpg >/dev/null || packages+=(gnupg)
     command -v curl >/dev/null || packages+=(curl ca-certificates)
     command -v git >/dev/null || packages+=(git)
     # The self-test builds small shared objects and reads their symbols.
@@ -113,7 +115,39 @@ install_deny() {
     install_rust
 }
 
-[ "$#" -gt 0 ] || { echo "usage: $0 <build|rust|lint|deny>..." >&2; exit 2; }
+install_fuzz() {
+    local packages=()
+    # libFuzzer is C++.
+    command -v c++ >/dev/null || packages+=(build-essential)
+    command -v curl >/dev/null || packages+=(curl ca-certificates)
+    command -v git >/dev/null || packages+=(git)
+    [ "${#packages[@]}" -eq 0 ] || apt_install "${packages[@]}"
+    install_rust
+    rustup toolchain install --no-self-update --profile minimal "$RUST_NIGHTLY_VERSION"
+}
+
+install_i686() {
+    local packages=()
+    echo 'int main(void){return 0;}' | cc -m32 -x c - -o "$tmp/m32" 2>/dev/null || packages+=(gcc-multilib)
+    command -v curl >/dev/null || packages+=(curl ca-certificates)
+    [ "${#packages[@]}" -eq 0 ] || apt_install "${packages[@]}"
+    install_rust
+    rustup target add i686-unknown-linux-gnu
+}
+
+install_coverage() {
+    command -v cc >/dev/null || apt_install build-essential
+    local name="cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz"
+    download "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v$LLVM_COV_VERSION/$name" \
+        "$LLVM_COV_SHA256" "$tmp/$name"
+    tar -xzf "$tmp/$name" -C "$tmp" cargo-llvm-cov
+    mkdir -p "$cargo_bin"
+    install -m 0755 "$tmp/cargo-llvm-cov" "$cargo_bin/cargo-llvm-cov"
+    install_rust
+    rustup component add llvm-tools-preview
+}
+
+[ "$#" -gt 0 ] || { echo "usage: $0 <build|rust|lint|deny|fuzz|i686|coverage>..." >&2; exit 2; }
 for part in "$@"; do
     declare -F "install_$part" >/dev/null || { echo "error: cannot install $part" >&2; exit 2; }
     "install_$part"

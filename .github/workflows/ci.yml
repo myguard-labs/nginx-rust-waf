@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
       - run: ci/install-tools.sh build
-      - run: ci/run.sh engine-deps unit nginx clippy build symbols load
+      - run: ci/run.sh engine-deps unit bench-build nginx clippy build symbols load
 
   lint:
     name: Lint / Linters
@@ -38,6 +38,17 @@ jobs:
           persist-credentials: false
       - run: ci/install-tools.sh lint
       - run: ci/run.sh fmt lint selftest
+
+  fuzz:
+    name: Fuzzing / Replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh fuzz
+      - run: ci/run.sh fuzz-replay selftest-fuzz
 
   security-scanners:
     name: Security Scanners / cargo-deny
@@ -61,7 +72,7 @@ jobs:
   # The one check to require: red when another job failed or did not run.
   gate:
     name: gate
-    needs: [build-test, lint, security-scanners, codeql]
+    needs: [build-test, lint, fuzz, security-scanners, codeql]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

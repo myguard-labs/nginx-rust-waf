@@ -69,15 +69,25 @@ on today's practical.
   release module, then checks the exports and loader behaviour.
 - **Linters** check Rust formatting, shell scripts, YAML, workflows and spelling,
   scan for secrets, and run a self-test with planted faults.
+- **Fuzz replay** builds the fuzz targets with a pinned nightly Rust and runs
+  every saved input under time and memory limits. A target is
+  `fuzz/src/bin/<name>.rs`, with inputs in `fuzz/corpus/<name>/` and
+  `fuzz/regressions/<name>/`. The one target today tests the fuzzing setup
+  itself, because the engine has no code to fuzz yet.
 - **Dependency scanning** runs `cargo-deny` on the locked workspace against
   [`deny.toml`](../deny.toml).
 - **CodeQL** analyses Rust and GitHub Actions. A push to `master` also runs
   CodeQL to establish the default-branch baseline.
 
 The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and manual
-dispatch. The `gate` job requires success from all four jobs. Run `ci/run.sh`
-with no arguments for the local stages after installing `build lint deny` with
-`ci/install-tools.sh`. GitHub runs CodeQL separately from those local stages.
+dispatch. The `gate` job requires success from all five jobs. Run `ci/run.sh`
+with no arguments for the local stages after installing `build lint deny fuzz`
+with `ci/install-tools.sh`. GitHub runs CodeQL separately from those local stages.
+
+The [CI Deep workflow](../.github/workflows/ci-deep.yml) runs monthly and by
+hand. It fuzzes longer, runs the engine tests on 32-bit, publishes a coverage
+report, and checks that the nginx pin is the newest release with a good
+signature.
 
 ## The detection-only prototype
 

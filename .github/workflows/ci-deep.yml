@@ -1,0 +1,90 @@
+name: CI Deep
+
+# What is too slow for a pull request, or looks at the world outside: long fuzzing,
+# engine tests on 32-bit, a coverage report and the nginx pin. Monthly, and by hand on
+# a branch before a release or a risky merge:
+#
+#   gh workflow run ci-deep.yml --ref BRANCH -f fuzz_seconds=600
+
+on:
+  schedule:
+    - cron: "30 3 6 * *"
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: How long to fuzz each target
+        type: number
+        default: 1800
+
+concurrency:
+  # A newer run must not cancel hours of fuzzing.
+  group: ci-deep-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzzing
+    runs-on: ubuntu-latest
+    # The targets run one after another; a job ends after six hours.
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh fuzz
+      - run: ci/run.sh fuzz-replay fuzz
+        env:
+          # A schedule has no inputs.
+          FUZZ_SECONDS: ${{ inputs.fuzz_seconds || 1800 }}
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashes
+          path: .build/crashes/
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 14
+
+  unit-i686:
+    name: Engine tests on 32-bit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh i686
+      - run: ci/run.sh unit-i686
+
+  coverage:
+    name: Coverage report
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh coverage
+      - run: ci/run.sh coverage
+      - name: Keep the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: .build/coverage/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+
+  nginx-pin:
+    name: nginx pin is newest and signed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/run.sh nginx-pin
