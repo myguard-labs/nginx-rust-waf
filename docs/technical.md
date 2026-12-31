@@ -11,7 +11,7 @@ see the handler. Bring a chair. We may be here some time.
 
 | Crate | Present responsibility |
 | --- | --- |
-| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine. So far it parses and loads SecLang rules and has the transformations of the CRS (`t:`) and parsers for form, JSON and multipart request bodies; nothing is inspected yet. It forbids unsafe code and has no nginx dependency. |
+| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine. So far it parses and loads SecLang rules and has the transformations (`t:`) and the operators (`@rx`, `@pm` and so on) of the CRS and parsers for form, JSON and multipart request bodies; it does not evaluate rules, and nothing is inspected yet. It forbids unsafe code and has no nginx dependency. |
 | [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
 
 `ci/run.sh engine-deps` checks the engine's normal, build, and development
@@ -82,9 +82,9 @@ on today's practical.
   every saved input under time and memory limits. A target is
   `fuzz/src/bin/<name>.rs`, with inputs in `fuzz/corpus/<name>/` and
   `fuzz/regressions/<name>/`. The `seclang` target feeds the rule loader;
-  `selftest` tests the fuzzing setup itself; the transformations and
-  body parsers have no target yet. A failing input is not printed unless
-  `FUZZ_SHOW_OUTPUT` is 1.
+  `selftest` tests the fuzzing setup itself; the transformations,
+  operators and body parsers have no target yet. A failing input is not
+  printed unless `FUZZ_SHOW_OUTPUT` is 1.
 - **CRS regression** runs the request-side cases of the pinned rule set against
   libmodsecurity 3.0.19 and compares each result with a committed expectation
   ([`ci/regression`](../ci/regression/README.md)).

@@ -1,0 +1,16 @@
+Copyright (C) 2026 Thijs Eilander
+SPDX-License-Identifier: BSD-2-Clause
+
+Results of libmodsecurity 3.0.19 for @rx patterns, written by generate.py. Do not
+edit the .tv files by hand. The fields are encoded as in ../FORMAT.
+
+rx.tv, one case per line:
+
+    rule link input match [capture...]
+
+"rule" is the rule id, "link" the place of the SecRule in its chain (0 is the
+first). The pattern is that SecRule's @rx argument in .build/crs, which
+ci/fetch-crs.sh puts there; CRS patterns are not copied into this repository.
+
+syntax.tv has patterns of our own that PCRE2 and the Rust regex crate read
+differently, in the format of ../FORMAT.
