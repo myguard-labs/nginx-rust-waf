@@ -925,4 +925,5 @@ def main():
     print(f"{len(CASES)} transaction cases")
 
 
-main()
+if __name__ == "__main__":
+    main()

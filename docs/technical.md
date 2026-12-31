@@ -25,8 +25,14 @@ bench gets detention.
 - [base rules](../conf/waf-base.conf) is the file to load before the CRS: it
   picks the JSON and XML parsers by Content-Type and reports a body that could
   not be parsed, under the rule ids of libmodsecurity's recommended
-  configuration. A compressed body is not unpacked; CRS rule 920450 reports its
-  `Content-Encoding` header.
+  configuration. So do a raw `#` in the request target, a target that is only a
+  query or a scheme (`?a=1`, `http:`), a part name that hides a `filename` and two
+  file names that differ. Rules of our own (200100 to 200105) refuse a second
+  `Content-Type`, too many cookies or headers, a head with its arguments over
+  4 MiB and a body that was not read whole, and report a body of a type that no
+  parser takes. The limits that are reached while rules run need a rule after the
+  CRS; the file has an example. A compressed body is not unpacked; CRS rule
+  920450 reports its `Content-Encoding` header.
 - [`body`](../crates/engine/src/body/mod.rs) parses form, JSON, multipart and
   XML request bodies. The JSON parser names every string, number, `true`, `false`
   and `null` after its path (`json.a.array_0.b`). The names and values it builds
@@ -77,7 +83,9 @@ bench gets detention.
   `REQUEST_BODY` holds the body for every body processor. The caller can give
   the engine extra checks for a phase: they read the values of a request after
   its rules and report findings, which are kept apart from the rule matches and
-  cannot change them.
+  cannot change them. What was wrong with a request is in `INBOUND_DATA_ERROR`,
+  `URLENCODED_ERROR`, `REQBODY_PROCESSOR_ERROR`, its `_MSG` and the
+  `MULTIPART_*` variables, and in `TX` variables that start with `waf_`.
 - [`transform`](../crates/engine/src/transform/mod.rs) has the transformations
   of the CRS (`t:`). The code page that `SecUnicodeMapFile` names is read when the
   rules load, and `urlDecodeUni` uses it for `%uHHHH` in all of them.
@@ -144,8 +152,10 @@ waf: rule matched [id "942100"] [msg "..."] [data "..."] [uri "/page?q=..."]
 - Quotes, backslashes and all bytes that are not printable ASCII are escaped.
   Texts are cut, with `...` after them: `msg` at 300 bytes, `data` at 700 and `uri`
   at 400.
-- A worker writes at most 500 lines about requests in a second, of every level.
-  It counts the lines over that and logs their number with the first line of a
+- A worker writes at most 500 lines about requests in a second, of every level,
+  and 100 more for lines about something that was not inspected, so that lines of
+  matching rules cannot push those out. It counts the lines over that and logs
+  their number with the first line of a
   later second or, in the main error log, when it ends. The level is `error`, or
   that of the log when it takes only more severe lines. Lines about the
   configuration have no limit.
@@ -187,7 +197,8 @@ The limits, as in libmodsecurity 3.0.19 with its recommended configuration:
 - A form, JSON or XML body over 131072 bytes is not parsed, so its arguments are
   not given to the rules. `REQBODY_ERROR` is then 1.
 
-In both cases the flag `waf_inbound_data_error` is set and logged. An attack in
+In both cases the flag `waf_inbound_data_error` is set and logged, and
+`INBOUND_DATA_ERROR` is 1. An attack in
 such a body can go unnoticed; the flag is what tells you.
 
 ## What nginx loads

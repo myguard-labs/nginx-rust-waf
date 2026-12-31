@@ -121,6 +121,16 @@ pub(super) struct Body<'b> {
     xml: Vec<Pair<'b>>,
     pub flags: Flags,
     multipart: bool,
+    /// The body was parsed or looked at: phase 2.
+    read: bool,
+    /// The caller gave only the start of the body.
+    pub cut: bool,
+    /// A query argument has a bad `%` escape.
+    pub query_urlencoded: bool,
+    /// `REQBODY_PROCESSOR_ERROR`, set when the parser failed. As in 3.0.19 it has no value
+    /// before phase 2, for a form body that was parsed and for a body that is only over
+    /// the size limit.
+    processor_error: Option<bool>,
     /// The arguments are in `ARGS`, not in `ARGS_POST`.
     json: bool,
 }
@@ -179,6 +189,7 @@ impl<'b> Body<'b> {
     ) -> Self {
         let mut body = Self {
             bytes,
+            read: true,
             ..Self::default()
         };
         if !bytes.is_empty() {
@@ -193,6 +204,10 @@ impl<'b> Body<'b> {
         };
         let Some(processor) = processor else {
             body.error = Some(String::new());
+            body.processor_error = Some(false);
+            if !bytes.is_empty() {
+                body.flags.insert(Flag::UnknownContentType);
+            }
             return body;
         };
         body.multipart = processor == Processor::Multipart;
@@ -211,6 +226,12 @@ impl<'b> Body<'b> {
             body: &mut body,
         };
         let result = body::parse(processor, &content_type, bytes, &limits, &mut fill);
+        body.processor_error = match result {
+            Err(body::Error::NoFilesLimit) => None,
+            Err(_) => Some(true),
+            Ok(()) if processor == Processor::Form => None,
+            Ok(()) => Some(false),
+        };
         body.error = match result {
             Err(error) => Some(error.to_string()),
             Ok(()) if processor == Processor::Form => None,
@@ -238,6 +259,14 @@ impl<'b> Body<'b> {
     /// too: an empty one.
     fn single(&self, var: Var, choice: Choice) -> Option<&[u8]> {
         let bit = |set: bool| if set { &b"1"[..] } else { b"0" };
+        // The MULTIPART_* variables of 3.0.19 have a value for a multipart body only.
+        let part = |flag| {
+            if self.multipart {
+                bit(self.flags.has(flag))
+            } else {
+                b""
+            }
+        };
         Some(match var {
             Var::RequestBody => self.bytes,
             Var::RequestBodyLength => self.length.as_bytes(),
@@ -248,9 +277,28 @@ impl<'b> Body<'b> {
             },
             Var::ReqbodyErrorMsg => self.error.as_deref().unwrap_or_default().as_bytes(),
             Var::FilesCombinedSize => self.files_size_text.as_bytes(),
-            Var::MultipartStrictError if self.multipart => {
-                bit(self.flags.has(Flag::MultipartStrict))
+            Var::ReqbodyProcessorError => self.processor_error.map_or(&b""[..], bit),
+            Var::ReqbodyProcessorErrorMsg if self.processor_error == Some(true) => {
+                self.error.as_deref().unwrap_or_default().as_bytes()
             }
+            Var::ReqbodyProcessorErrorMsg => b"",
+            Var::InboundDataError if self.read => {
+                bit(self.cut || self.flags.has(Flag::InboundData))
+            }
+            Var::InboundDataError => b"",
+            Var::UrlencodedError => bit(self.query_urlencoded || self.flags.has(Flag::UrlEncoded)),
+            Var::MultipartStrictError => part(Flag::MultipartStrict),
+            Var::MultipartBoundaryQuoted => part(Flag::BoundaryQuoted),
+            Var::MultipartBoundaryWhitespace => part(Flag::BoundaryWhitespace),
+            Var::MultipartCrlfLfLines => part(Flag::CrlfLfLines),
+            Var::MultipartDataAfter => part(Flag::DataAfter),
+            Var::MultipartDataBefore => part(Flag::DataBefore),
+            Var::MultipartHeaderFolding => part(Flag::HeaderFolding),
+            Var::MultipartInvalidHeaderFolding => part(Flag::InvalidHeaderFolding),
+            Var::MultipartInvalidPart => part(Flag::InvalidPart),
+            Var::MultipartInvalidQuoting => part(Flag::InvalidQuoting),
+            Var::MultipartLfLine => part(Flag::LfLine),
+            Var::MultipartMissingSemicolon => part(Flag::MissingSemicolon),
             Var::MultipartUnmatchedBoundary if self.multipart => {
                 if self.flags.has(Flag::UnmatchedBoundaryInPart) {
                     b"2"
@@ -258,7 +306,7 @@ impl<'b> Body<'b> {
                     bit(self.flags.has(Flag::UnmatchedBoundary))
                 }
             }
-            Var::MultipartStrictError | Var::MultipartUnmatchedBoundary => b"",
+            Var::MultipartUnmatchedBoundary => b"",
             _ => return None,
         })
     }

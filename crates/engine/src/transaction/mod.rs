@@ -148,6 +148,8 @@ pub struct Transaction {
     request: Request,
     state: State,
     found: Found,
+    /// See [`Transaction::body_cut`].
+    cut: bool,
 }
 
 impl Transaction {
@@ -170,6 +172,7 @@ impl Transaction {
             request,
             state,
             found: Found::default(),
+            cut: false,
         }
     }
 
@@ -179,12 +182,15 @@ impl Transaction {
         if self.state.is_done() {
             return None;
         }
-        self.run(1, &Body::default())
+        let mut body = Body::default();
+        body.query_urlencoded = self.request.has(request::Flag::UrlEncoded);
+        self.run(1, &body)
     }
 
     /// Tells the rules that [`Transaction::request_body`] gets only the start of the body.
     /// Call it before that.
     pub fn body_cut(&mut self) {
+        self.cut = true;
         let mut flags = Flags::default();
         flags.insert(Flag::InboundData);
         self.state.read_flags(&self.request, flags);
@@ -199,13 +205,15 @@ impl Transaction {
         if self.state.is_done() {
             return None;
         }
-        let body = Body::parse(
+        let mut body = Body::parse(
             bytes,
             self.state.choice,
             &mut self.request,
             &self.engine.names,
             &self.engine.limits.body,
         );
+        body.cut = self.cut;
+        body.query_urlencoded = self.request.has(request::Flag::UrlEncoded);
         self.state.read_flags(&self.request, body.flags);
         self.run(2, &body)
     }

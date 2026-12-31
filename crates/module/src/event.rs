@@ -62,7 +62,15 @@ pub fn is_body_error(event: &Event, rules: &RuleSet) -> bool {
         Event::Rule(message) => {
             let targets = rules.targets.get(rules.links[message.link].targets);
             // A rule with other variables too can have matched on those. SecAction has none.
-            let error = |var| matches!(var, Var::ReqbodyError | Var::ReqbodyErrorMsg);
+            let error = |var| {
+                matches!(
+                    var,
+                    Var::ReqbodyError
+                        | Var::ReqbodyErrorMsg
+                        | Var::ReqbodyProcessorError
+                        | Var::ReqbodyProcessorErrorMsg
+                )
+            };
             !targets.is_empty() && targets.iter().all(|target| error(target.var))
         }
         Event::Flag { flag, .. } => *flag == Flag::BodyError,

@@ -228,7 +228,7 @@ fn the_base_file_loads_without_a_skip() {
     let loaded = load(first, &files, &Support::crs(), &LoadLimits::default());
     let loaded = loaded.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(loaded.report.skips.len(), 0, "{:?}", loaded.report.skips);
-    assert_eq!(loaded.report.counts.sec_rule, 6);
+    assert_eq!(loaded.report.counts.sec_rule, 16);
     assert_eq!(Program::new(loaded.rules).refused(), []);
 }
 
@@ -384,7 +384,13 @@ fn the_query_is_read_of_an_absolute_target_and_of_one_without_a_path() {
         "?a=attack",
     ] {
         let (ids, _) = probe(&see("ARGS_GET:a", "@streq attack"), target, &[], "");
-        assert_eq!(ids, [1], "{target}");
+        // The base file refuses a target without a path, as 3.0.19 recommends.
+        let expected: &[u64] = if target.starts_with('?') {
+            &[1, 200_017]
+        } else {
+            &[1]
+        };
+        assert_eq!(ids, expected, "{target}");
     }
 }
 

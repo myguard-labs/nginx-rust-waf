@@ -126,7 +126,9 @@ fn an_error_of_the_body_is_told_apart() {
          SecRule REQBODY_ERROR \"!@eq 0\" \"id:2,phase:2,pass,log\"\n\
          SecRule ARGS \"@rx attack\" \"id:3,phase:2,pass,log\"\n\
          SecRule ARGS|REQBODY_ERROR_MSG \"@rx attack\" \"id:4,phase:2,pass,log\"\n\
-         SecAction \"id:5,phase:2,pass,log,msg:'no targets'\"\n";
+         SecAction \"id:5,phase:2,pass,log,msg:'no targets'\"\n\
+         SecRule REQBODY_PROCESSOR_ERROR \"!@eq 0\" \"id:6,phase:2,pass,log\"\n\
+         SecRule REQBODY_PROCESSOR_ERROR_MSG \"@rx .\" \"id:7,phase:2,pass,log\"\n";
     assert_eq!(
         events(rules, b"/?a=attack", transaction::Limits::default()),
         [
@@ -141,6 +143,8 @@ fn an_error_of_the_body_is_told_apart() {
                 r#"rule matched [id "5"] [msg "no targets"] [uri "/?a=attack"]"#.into(),
                 false
             ),
+            (r#"rule matched [id "6"] [uri "/?a=attack"]"#.into(), true),
+            (r#"rule matched [id "7"] [uri "/?a=attack"]"#.into(), true),
         ]
     );
 }
