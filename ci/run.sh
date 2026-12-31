@@ -8,12 +8,14 @@
 #   ci/run.sh <stage>...   only these, in this order
 #
 # Stages: fmt, lint, selftest, deny, engine-deps, unit, bench-build, fuzz-replay,
-# selftest-fuzz, nginx, clippy, build, symbols, load. Not run without their name: fuzz,
+# selftest-fuzz, cross-engine, nginx, nginx-werror, clippy, build, symbols, load. Not run without their name: fuzz,
 # unit-i686, coverage, nginx-pin.
 # unit, unit-i686 and coverage fetch the pinned CRS and set WAF_CRS_DIR to it.
+# WAF_CC=clang builds nginx and the module with that compiler, in directories of their own.
+# cross-engine compiles the engine for Windows and FreeBSD (install-tools.sh cross).
 # The fuzz stages need the pinned nightly. fuzz runs each target for FUZZ_SECONDS (60);
 # FUZZ_TIMEOUT (10) is the limit in seconds for one input.
-# clippy, build and load need the nginx stage first, symbols and load the build.
+# nginx-werror, clippy, build and load need the nginx stage first, symbols and load the build.
 # lint is lint-shellcheck, -yamllint, -actionlint, -zizmor, -workflows, -gitleaks and
 # -codespell, which can be named too. clippy-engine needs no nginx.
 # ci/install-tools.sh installs what a stage needs.
@@ -30,8 +32,14 @@ MODULE=waf-module
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.local/bin:$PATH"
 export CARGO_TARGET_DIR="$ROOT/target"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-6}"
+# The C compiler for nginx, for C in build scripts and as the linker. Empty: the default cc.
+WAF_CC="${WAF_CC:-}"
+if [ -n "$WAF_CC" ]; then
+    export CARGO_TARGET_DIR="$ROOT/target/$WAF_CC"
+    export CC="$WAF_CC" CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$WAF_CC"
+fi
 MODULE_SO="${MODULE_SO:-$CARGO_TARGET_DIR/release/libngx_http_waf_module.so}"
-NGINX_DIR="$ROOT/.build/nginx-$NGINX_MAINLINE"
+NGINX_DIR="$ROOT/.build/nginx-$NGINX_MAINLINE${WAF_CC:+-$WAF_CC}"
 export NGINX_BUILD_DIR="$NGINX_DIR/objs"
 
 stage_fmt() {
@@ -249,10 +257,51 @@ stage_nginx() {
         rm -rf "${NGINX_DIR:?}"
         mkdir -p "$NGINX_DIR"
         tar -xzf "$tarball" -C "$NGINX_DIR" --strip-components=1
-        (cd "$NGINX_DIR" && ./configure --with-compat >configure.log)
+        (cd "$NGINX_DIR" && ./configure --with-compat ${WAF_CC:+"--with-cc=$WAF_CC"} >configure.log)
         make -C "$NGINX_DIR" -j"$CARGO_BUILD_JOBS" >"$NGINX_DIR/make.log"
         echo "$stamp" >"$NGINX_DIR/.stamp"
     ) 9>"$ROOT/.build/nginx.lock"
+}
+
+# nginx builds with -Werror. Shows that a warning stops the build with this compiler.
+stage_nginx_werror() {
+    (
+        tree="$(mktemp -d)"
+        trap 'rm -rf "${tree:?}"' EXIT
+        cp -a "$NGINX_DIR/." "$tree/"
+        echo 'static int planted_warning;' >>"$tree/src/core/nginx.c"
+        if make -C "$tree" >"$tree/make.log" 2>&1; then
+            echo "error: a planted warning did not fail the build" >&2
+            exit 1
+        fi
+        grep -E 'planted_warning.*-Werror' "$tree/make.log" || { cat "$tree/make.log" >&2; exit 1; }
+    )
+}
+
+# The engine alone, compile only, for systems where CI does not run it.
+cross_check() {
+    cargo check --locked --package "$ENGINE" --target "$1"
+}
+
+stage_cross_engine() {
+    cross_check x86_64-pc-windows-gnu
+    cross_check x86_64-unknown-freebsd
+    # The check must be able to fail: a Unix-only call, planted in a copy.
+    (
+        tree="$(mktemp -d)"
+        trap 'rm -rf "${tree:?}"' EXIT
+        git checkout-index --all --prefix="$tree/"
+        echo 'pub fn planted() { let _ = std::os::unix::fs::symlink("a", "b"); }' \
+            >>"$tree/crates/engine/src/lib.rs"
+        cd "$tree"
+        export CARGO_TARGET_DIR="$ROOT/target/cross-control"
+        if cross_check x86_64-pc-windows-gnu >"$tree/check.log" 2>&1; then
+            echo "error: a Unix-only call passed the Windows check" >&2
+            exit 1
+        fi
+        # shellcheck disable=SC2016  # the backticks are rustc's
+        grep -F 'could not find `unix` in `os`' "$tree/check.log" || { cat "$tree/check.log" >&2; exit 1; }
+    )
 }
 
 clippy_deny() {
@@ -280,7 +329,7 @@ stage_load() {
 }
 
 if [ "$#" -eq 0 ]; then
-    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz nginx clippy build symbols load
+    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz cross-engine nginx nginx-werror clippy build symbols load
 fi
 for stage in "$@"; do
     declare -F "stage_${stage//-/_}" >/dev/null || { echo "error: no stage $stage" >&2; exit 2; }
