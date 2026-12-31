@@ -1,0 +1,55 @@
+Copyright (C) 2026 Thijs Eilander
+SPDX-License-Identifier: BSD-2-Clause
+
+Results of libmodsecurity 3.0.19 on request bodies. The .tv files are written
+by ci/reference/run.sh update; do not edit them by hand.
+
+One case per line, fields separated by one space. Lines starting with "#"
+are comments; the comment before a case names it.
+
+A field is "-" for no bytes, or chunks joined by ",". A chunk is HEX (lower
+case) or HEX*COUNT, the bytes of HEX repeated COUNT times. The value is all
+chunks in order.
+
+form.tv, json.tv, multipart.tv, xml.tv:
+
+    conf ctype body result...
+
+"conf" is directives added after the base configuration (body access, the
+XML and JSON processor rules 200000 and 200001, SecRequestBodyLimit 13107200,
+NoFilesLimit 131072, LimitAction Reject, JsonDepthLimit 512, ArgumentsLimit
+1000, SecRuleEngine On). "ctype" is the Content-Type header value, "-" for no
+header. Each result is TAG:FIELD[:FIELD], in this order, absent when empty:
+
+    st:N         intervention status (N is decimal, not hex)
+    g:K:V        ARGS
+    a:K:V        ARGS_POST
+    f:K:V        FILES        n:K:V  FILES_NAMES    s:K:V  FILES_SIZES
+    fn:K:V       MULTIPART_FILENAME
+    h:K:V        MULTIPART_PART_HEADERS (K is the part name)
+    err:V        REQBODY_ERROR          msg:V  REQBODY_ERROR_MSG
+    proc:V       REQBODY_PROCESSOR
+    flag:NAME:V  MULTIPART_NAME, not "0"; MSC_FILENAME_MISMATCH is TX
+    urlerr:V     URLENCODED_ERROR       inerr:V  INBOUND_DATA_ERROR
+    asize:V      ARGS_COMBINED_SIZE     fsize:V  FILES_COMBINED_SIZE
+    (V of asize is the float text of 3.0.19, "6.000000")
+    x:V          XML:/*, document order
+    xa:V         XML://@*, document order
+
+err is on every line, "-" when the variable was never set.
+K and V are fields. Entries of the collections g, a, f, n, s, fn and h are
+sorted by name, then value: their order in 3.0.19 is hash order. The msg
+text comes from the parser libraries (yajl, libxml2) and only the part up to
+the first ": " is expected to match.
+
+known-differences (written by hand) names the cases where the engine must not
+do what 3.0.19 does. One entry per line, "#" starts a comment line:
+
+    file | case | must differ | may differ | reason
+
+The two field lists are comma separated names of the comparison (status, args,
+args_post, files, files_names, files_sizes, multipart_filename, part_headers,
+error, error_msg, processor, flags, url_error, inbound_data_error,
+args_combined_size, files_combined_size, xml_text, xml_attrs), "-" for none.
+Every "must differ" field has to differ and no field outside both lists may,
+so an entry that stops being true fails the test.

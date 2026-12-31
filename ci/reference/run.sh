@@ -2,11 +2,13 @@
 # Copyright (C) 2026 Thijs Eilander
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Builds the reference tool and checks the shared vectors against libmodsecurity.
+# Builds the reference tools and checks the shared vectors against libmodsecurity:
+# the transformation and operator vectors (reference.cc, cases.py) and the request
+# body vectors in vectors/body/ (body.cc, body_cases.py).
 #
 #   ci/reference/run.sh             regenerate, fail when the committed files differ
 #   ci/reference/run.sh update      regenerate and replace the committed files
-#   ci/reference/run.sh build       only build the tool, print its path
+#   ci/reference/run.sh build       only build the tools, print the path of the first
 #   ci/reference/run.sh seclang     compare with the seclang-spec unit cases (report only)
 #   ci/reference/run.sh container [IMAGE]   the check in a clean container
 #
@@ -105,6 +107,13 @@ build() {
     fi
     g++ -std=c++17 -O1 -Wall -Wextra -Werror -isystem "$WORK/src" -isystem "$WORK/src/headers" \
         -isystem "$WORK/src/others" "$SRC/reference.cc" -o "$WORK/reference" "${libs[@]}"
+    # The body tool reads the XML collections through libmodsecurity's own header.
+    local -a xml_cflags xml_libs
+    read -r -a xml_cflags <<<"$(pkg-config --cflags libxml-2.0 | sed 's/-I/-isystem /g')"
+    read -r -a xml_libs <<<"$(pkg-config --libs libxml-2.0)"
+    g++ -std=c++17 -O1 -Wall -Wextra -Werror -isystem "$WORK/src" -isystem "$WORK/src/headers" \
+        -isystem "$WORK/src/others" "${xml_cflags[@]}" "$SRC/body.cc" -o "$WORK/body" \
+        "${libs[@]}" "${xml_libs[@]}"
 }
 
 # Writes the vectors of the names check_used found under $1.
@@ -125,11 +134,29 @@ generate() {
             return 1
         }
     done
+    generate_body "$out/body"
 }
 
-# Same files with the same content, FORMAT aside.
+# Writes the request body vectors to $1.
+generate_body() {
+    local out="$1" name
+    mkdir -p "$out"
+    python3 -I "$SRC/body_cases.py" "$WORK/cases/body"
+    for name in form json multipart xml; do
+        {
+            echo "# libmodsecurity $VERSION, $name. Format: FORMAT. Written by ci/reference/run.sh."
+            "$WORK/body" <"$WORK/cases/body/$name.in"
+        } >"$out/$name.tv" || {
+            echo "error: body cases $name failed:" >&2
+            grep -m5 '^error ' "$out/$name.tv" >&2 || true
+            return 1
+        }
+    done
+}
+
+# Same files with the same content, the hand-written ones aside.
 same_vectors() {
-    diff -r -q -x FORMAT "$1" "$2"
+    diff -r -q -x FORMAT -x known-differences "$1" "$2"
 }
 
 check_used() {
@@ -170,6 +197,10 @@ check_scripts() {
     # A repetition count is digits only.
     if printf 't none 61*2x\n' | "$WORK/reference" case >/dev/null; then
         echo "error: a malformed count was accepted" >&2
+        return 1
+    fi
+    if printf -- '- - 61*2x\n' | "$WORK/body" >/dev/null; then
+        echo "error: the body tool accepted a malformed count" >&2
         return 1
     fi
 
@@ -214,6 +245,12 @@ run_check() {
         echo "error: a changed vector was not noticed" >&2
         return 1
     fi
+    cp "$VECTORS/t/lowercase.tv" "$WORK/changed/t/lowercase.tv"
+    sed -i '3s/$/00/' "$WORK/changed/body/form.tv"
+    if same_vectors "$WORK/changed" "$WORK/vectors" >/dev/null; then
+        echo "error: a changed body vector was not noticed" >&2
+        return 1
+    fi
     echo "vectors match libmodsecurity $VERSION"
 }
 
@@ -227,6 +264,9 @@ run_update() {
     mkdir -p "$VECTORS"
     rm -rf "${VECTORS:?}/t" "${VECTORS:?}/op"
     cp -a "$WORK/vectors/t" "$WORK/vectors/op" "$VECTORS/"
+    mkdir -p "$VECTORS/body"
+    rm -f "$VECTORS"/body/*.tv
+    cp "$WORK"/vectors/body/*.tv "$VECTORS/body/"
 }
 
 run_seclang() {
