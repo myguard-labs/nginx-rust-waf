@@ -386,6 +386,7 @@ stage_module_test() {
     cargo test --locked --package "$MODULE"
     cargo build --locked --package "$MODULE" --features test-panic
     ./ci/module-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR" "$PANIC_SO"
+    ./ci/module-log-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
 }
 
 # Descriptors and memory of a worker, seen with the probe of nginx-module-testkit.
