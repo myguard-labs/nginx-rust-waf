@@ -50,7 +50,8 @@ bench gets detention.
   head as rules see them: URI, headers, cookies and arguments. What is over a
   limit is left out and sets a flag.
 - [`seclang`](../crates/engine/src/seclang/mod.rs) parses and loads SecLang
-  rules.
+  rules. A rule whose macro selects by a regular expression (`%{tx./re/}`) is
+  skipped and reported.
 - [`transform`](../crates/engine/src/transform/mod.rs) has the transformations
   of the CRS (`t:`).
 - [`tx`](../crates/engine/src/tx/mod.rs) keeps the TX variables of a request:

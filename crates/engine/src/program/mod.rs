@@ -16,7 +16,7 @@ use ahash::AHashMap as HashMap;
 
 use crate::operators::{Comparison, KeyPattern, Operator, Options};
 use crate::seclang::{
-    Assign, Ctl, Effect, Id, Link, Name, Op, RuleSet, Selector, Str, Text, TxName, Var,
+    Assign, Ctl, Effect, Id, Link, Name, Op, RuleSet, Selector, Str, Text, TxName, Var, printable,
 };
 
 pub use tree::Step;
@@ -90,12 +90,6 @@ impl fmt::Display for Refused {
         }
         write!(f, " skipped: {}", printable(&self.reason))
     }
-}
-
-/// Without control characters and without what else can end a line in a log viewer.
-fn printable(text: &str) -> String {
-    let unprintable = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
-    text.replace(unprintable, " ")
 }
 
 /// A rule set that is ready to run.

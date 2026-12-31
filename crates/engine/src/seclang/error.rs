@@ -46,11 +46,11 @@ pub(crate) fn syntax<T>(rest: &[u8], message: impl Into<String>) -> Result<T, Sy
     })
 }
 
-/// Text without control characters, so that it cannot act on a terminal or split a log line.
-fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
+/// Text without control characters and without what else can end a line in a log viewer, so
+/// that it cannot act on a terminal or split a log line.
+pub(crate) fn printable(text: &str) -> String {
+    let unprintable = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    text.replace(unprintable, " ")
 }
 
 /// Untrusted text for a message: printable, on one line and not too long.

@@ -544,3 +544,39 @@ fn key_numbers_of_another_rule_set_do_no_harm() {
     assert_eq!(tx.get(b"b", &vars), Some(&b"12"[..]));
     assert_eq!(tx.get(b"c", &vars), Some(&b"21-12"[..]));
 }
+
+/// How the text around a macro is read, as libmodsecurity 3.0.19 reads it: `%{}`
+/// stands for nothing, a `%` pairs with the byte after it, so `%%{` starts no macro,
+/// and a single `%` right after a macro is left out.
+#[test]
+fn percent_signs_around_a_macro() {
+    let vars = Request::default();
+    let cases = [
+        ("x%{}", "x"),
+        ("x%{}y", "xy"),
+        ("%{}", ""),
+        ("%%{tx.a}", "%%{tx.a}"),
+        ("%%%{tx.a}", "%%AA"),
+        ("%%%%{tx.a}", "%%%%{tx.a}"),
+        ("a%%{tx.a}", "a%%{tx.a}"),
+        ("%x%{tx.a}", "%xAA"),
+        ("%{tx.a}%", "AA"),
+        ("%{tx.a}%z", "AAz"),
+        ("%{tx.a}%%{tx.a}", "AAAA"),
+        ("%{tx.a}%%", "AA%"),
+        ("%{tx.a}%{}%z", "AAz"),
+        ("%{}%z", "z"),
+        ("%{}%%{tx.a}", "AA"),
+        ("50%", "50%"),
+    ];
+    for (text, expected) in cases {
+        let value = format!("tx.b={text}");
+        let tx = run(&["tx.a=AA", &value], &vars);
+        assert_eq!(tx.get(b"b", &vars), Some(expected.as_bytes()), "{text}");
+    }
+    // The same in the name of a variable and in a number.
+    let tx = run(&["tx.k%{}=1", "tx.n=+%{}5", "tx.m=-%{}5"], &vars);
+    assert_eq!(tx.get(b"k", &vars), Some(&b"1"[..]));
+    assert_eq!(tx.get(b"n", &vars), Some(&b"5"[..]));
+    assert_eq!(tx.get(b"m", &vars), Some(&b"-5"[..]));
+}

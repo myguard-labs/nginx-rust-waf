@@ -169,6 +169,23 @@ fn values_keep_their_order_and_their_repeats() {
     assert_eq!(value(view, Var::ArgsCombinedSize), b"12.000000");
 }
 
+/// libmodsecurity 3.0.19 removes space and tab around a header value and no other
+/// byte: `@rx ^\s` still matches a value that starts with a line feed.
+#[test]
+fn only_space_and_tab_are_removed_around_a_header_value() {
+    for byte in [0, 1, b'\n', 11, 12, b'\r', 0x85, 0xa0] {
+        let value = [b' ', byte, b'\t', b'v', b'\t', byte, b' '];
+        let request = request(b"/", &[(b"X", &value), (b"Y", &[b'\t', byte, b' '])]);
+        let values: Vec<_> = all(&request, Var::RequestHeaders)
+            .into_iter()
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(values, [value[1..6].to_vec(), vec![byte]], "{byte}");
+    }
+    let blank = request(b"/", &[(b"X", b" \t \t")]);
+    assert_eq!(all(&blank, Var::RequestHeaders), [(b"X".to_vec(), vec![])]);
+}
+
 #[test]
 fn variables_that_are_not_kept_here_have_no_values() {
     let request = request(b"/", &[]);
