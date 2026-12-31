@@ -7,7 +7,7 @@
 #
 #   ci/install-tools.sh <build|rust|lint|deny|fuzz|i686|cross|coverage|regression>...
 #
-# build: what nginx and the module need from Debian, and the pinned Rust.
+# build: what nginx, the module and their tests need from Debian, and the pinned Rust.
 # rust: the pinned Rust only. lint: the pinned Rust and the linters. deny: cargo-deny.
 # fuzz: the pinned Rust and nightly. i686: the 32-bit target. coverage: cargo-llvm-cov.
 # regression: what ci/reference and ci/regression need from Debian.
@@ -63,6 +63,7 @@ install_build() {
     command -v make >/dev/null || packages+=(make)
     command -v curl >/dev/null || packages+=(curl ca-certificates)
     command -v git >/dev/null || packages+=(git)
+    command -v python3 >/dev/null || packages+=(python3)
     command -v clang >/dev/null || packages+=(clang libclang-dev)
     [ -f /usr/include/pcre2.h ] || packages+=(libpcre2-dev)
     [ -f /usr/include/zlib.h ] || packages+=(zlib1g-dev)

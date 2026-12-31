@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use waf_engine::program::{Program, Refused};
 use waf_engine::seclang::{Error, Limits, Skip, Source, Support, load};
+use waf_engine::transaction::{self, Engine};
 
 use crate::disk::{self, Disk};
 use crate::text::shown;
@@ -19,19 +20,20 @@ const MAX_SHOWN: usize = 400;
 /// The rule files of one configuration cycle, by full path. Each is loaded once.
 #[derive(Default)]
 pub struct RuleFiles {
-    loaded: BTreeMap<String, Arc<Program>>,
+    loaded: BTreeMap<String, Arc<Engine>>,
 }
 
 impl RuleFiles {
     /// The rules in a file. When this is the first use of the file, `warn` gets a line for
     /// everything that was left out and one with the total.
-    pub fn get(&mut self, path: &str, warn: impl FnMut(&str)) -> Result<Arc<Program>, String> {
-        if let Some(program) = self.loaded.get(path) {
-            return Ok(Arc::clone(program));
+    pub fn get(&mut self, path: &str, warn: impl FnMut(&str)) -> Result<Arc<Engine>, String> {
+        if let Some(engine) = self.loaded.get(path) {
+            return Ok(Arc::clone(engine));
         }
-        let program = Arc::new(compile(path, warn)?);
-        self.loaded.insert(path.to_owned(), Arc::clone(&program));
-        Ok(program)
+        let program = compile(path, warn)?;
+        let engine = Arc::new(Engine::new(program, transaction::Limits::default()));
+        self.loaded.insert(path.to_owned(), Arc::clone(&engine));
+        Ok(engine)
     }
 }
 
@@ -104,7 +106,7 @@ impl Switch {
 #[derive(Default)]
 pub struct Location {
     pub switch: Option<Switch>,
-    pub rules: Option<Arc<Program>>,
+    pub rules: Option<Arc<Engine>>,
 }
 
 impl Location {

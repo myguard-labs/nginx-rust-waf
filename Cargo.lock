@@ -570,6 +570,7 @@ dependencies = [
 name = "waf-module"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "nginx-sys",
  "ngx",
  "waf-engine",

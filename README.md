@@ -6,11 +6,11 @@ An experimental Rust web application firewall for nginx. The goal is to run the
 OWASP Core Rule Set (CRS) on our own SecLang engine, without requiring
 libmodsecurity or Coraza at runtime.
 
-**nginx loads the module and its rules, with zero WAF inspection.**
-There is no request hook yet, so `waf on` stops and logs no attack.
-Keep your existing protection in place. The professor awards one mark for a
-shared library that loads and one for reading the rules. The other ninety-eight
-marks involve doing something with them.
+**The module only detects: it blocks nothing.** With `waf on` it runs the rules on the
+line and the headers of each request and logs what matches. Request bodies are
+not inspected yet. Keep your existing protection in place. The professor awards
+marks for a library that loads, for reading the rules and for noticing an attack.
+The rest are for doing something about it.
 
 ## Run the lab
 
@@ -48,9 +48,11 @@ http {
 Both directives are allowed in `http`, `server` and `location`, and a level
 inherits what it does not set. `nginx -t` fails when a rules file is missing or
 has broken syntax, and when `waf on` has no rules. A rule that is not supported
-is skipped with a warning. Set `error_log` to `warn` or lower to see those
-warnings on a reload too. Details are in the
-[technical guide](docs/technical.md#the-directives).
+is skipped with a warning.
+
+A rule that matches gives a line `waf: rule matched [id "..."] ...` in the error
+log. Set `error_log` to level `warn` or lower, or nginx leaves those lines out.
+Details are in the [technical guide](docs/technical.md#what-happens-to-a-request).
 
 ## Run the checks
 
@@ -72,9 +74,9 @@ git config core.hooksPath .githooks
 
 ## Where this is going
 
-First comes request inspection in detection-only mode. Then come CRS regression
-results and a comparison with libmodsecurity using the same rules and traffic.
-An audit comes before any request blocking. Bring measurements to the viva.
+First comes the inspection of request bodies. Then come CRS regression results
+and a comparison with libmodsecurity using the same rules and traffic. An audit
+comes before any request blocking. Bring measurements to the viva.
 
 The [technical guide](docs/technical.md) covers the crate boundary, nginx ABI,
 CI checks, and the planned detection-only behaviour.

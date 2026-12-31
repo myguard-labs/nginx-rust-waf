@@ -2,17 +2,18 @@
 
 [![CI][ci-badge]][ci-workflow] [![CodeQL][codeql-badge]][codeql-workflow]
 
-The module currently reads its directives, loads the rules they name and leaves
-request handling entirely up to nginx. The first lab demonstrates that the two binaries agree at the
-loader boundary. If your practical report says it caught an attack, I want to
-see the handler. Bring a chair. We may be here some time.
+The module reads its directives, loads the rules they name and runs them on the
+line and the headers of each request. It detects only: a match is a line in the
+error log, and nginx serves the request. Request bodies are not inspected yet. If
+your practical report says it stopped an attack, bring a chair. We may be here
+some time.
 
 ## The two crates
 
 | Crate | Present responsibility |
 | --- | --- |
-| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine; its parts are listed under [Parts of the engine](#parts-of-the-engine). The module loads rules with it, but does not run them on requests yet. It forbids unsafe code and has no nginx dependency. |
-| [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It reads [the directives](#the-directives), and has all file access and all unsafe code. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
+| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine; its parts are listed under [Parts of the engine](#parts-of-the-engine). The module loads rules and runs them with it. It forbids unsafe code and has no nginx dependency. |
+| [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It reads [the directives](#the-directives), [runs the rules](#what-happens-to-a-request) on live requests, and has all file access and all unsafe code. Its one C file reads the bit-fields of nginx's structures. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
 
 `ci/run.sh engine-deps` checks the engine's normal, build, and development
 dependency trees for nginx crates. It runs the same check against `waf-module`
@@ -75,7 +76,7 @@ bench gets detention.
 
 | Directive | Meaning |
 | --- | --- |
-| `waf on` or `waf off` | Off by default. On needs a rules file, here or on a level above. No request is inspected yet. |
+| `waf on` or `waf off` | Off by default. On needs a rules file, here or on a level above. Requests are inspected and never blocked. |
 | `waf_rules_file <path>` | The rules: one file, which can `Include` others. A relative path is relative to the directory of `nginx.conf`. |
 
 Each is allowed once per `http`, `server` or `location`, and not in an `if`. A
@@ -95,6 +96,48 @@ level that does not set one inherits it from the level above.
 - Text from a rules file or a path is cut at 400 bytes in the log, and its control
   characters are escaped.
 
+## What happens to a request
+
+The module inspects a request in nginx's preaccess phase, in the first location
+with `waf on` that it reaches there. That is once per request: not again after an
+internal redirect or for an error page, and never for a subrequest. A request
+that `return` or a redirect of `rewrite` answers never gets to that phase and is
+not inspected.
+
+The rules of phase 1 and then those of phase 2 run, on the request line and the
+headers as the client sent them. The body is not read yet: phase 2 runs because
+most rules on the query are there. A request with a body gets the line
+`waf: the request body is not inspected yet`, and rules that read nothing but the
+error of the body (`REQBODY_ERROR`, `REQBODY_ERROR_MSG`) are not logged for it.
+
+`REMOTE_ADDR` is the client address that nginx has at that point. A
+`set_real_ip_from` in `http` or `server` has changed it by then, one that is only in
+a `location` has not.
+
+Each match is one line at level `warn`:
+
+```text
+waf: rule matched [id "942100"] [msg "..."] [data "..."] [uri "/page?q=..."]
+```
+
+- `msg` and `data` are left out when the rule has none. A rule with `nolog` gives
+  no line.
+- When a limit keeps something from being inspected, the line is
+  `waf: not inspected in full [flag "..."] [rule "..."] [uri "..."]`, with the TX
+  variable that rules see for it.
+- Quotes, backslashes and all bytes that are not printable ASCII are escaped.
+  Texts are cut, with `...` after them: `msg` at 300 bytes, `data` at 700 and `uri`
+  at 400.
+- nginx adds the client, the server, the request and the host behind it, and does
+  not escape quotes in them. Read the first field of a name, not the last.
+- `UNIQUE_ID` in the rules is nginx's `$request_id`, which an access log can have
+  too.
+
+`error_log` without a level logs only errors. Set it to `warn` to see these lines.
+
+When the module fails on a request, by a panic too, nginx serves the request and
+logs `waf: not inspected: <reason>` at level `error`.
+
 ## What nginx loads
 
 1. `ci/run.sh nginx` checks the tarball against the nginx pin in
@@ -107,15 +150,15 @@ level that does not set one inherits it from the level above.
 3. nginx loads the `.so` via `load_module` in the main configuration context.
    The module exposes an HTTP module descriptor and the tables nginx looks up
    when loading it. nginx writes its assigned index into the descriptor. The
-   HTTP context table has the callbacks that create and merge the configuration.
-   None of them registers a handler, so requests encounter no WAF.
+   HTTP context table has the callbacks that create and merge the configuration,
+   and one that registers the request handler.
 
 `--with-compat` is part of the test build. Use the same nginx version and
 compatible build options for the module and its host. The
 [module manifest](../crates/module/Cargo.toml) pins the bindings. The
 [workspace manifest](../Cargo.toml) sets the release panic strategy to unwind.
-Every callback catches a panic before it returns to nginx and makes it an error
-in the configuration.
+Every callback catches a panic before it returns to nginx. It becomes an error in
+the configuration, or a line in the log when it is about a request.
 
 ## Reproduce the loader check
 
@@ -138,10 +181,17 @@ for the specific loader error. A passing run establishes that nginx loads the
 module and can serve a request with it mapped.
 
 The [module test](../ci/module-test.sh), `ci/run.sh module-test`, does the same
-for the directives. It checks what `nginx -t` accepts and refuses and with which
-message, inheritance, a request with the CRS loaded, and the memory of the master
-over ten reloads. A copy of the module that never frees its rules must fail that
-last check.
+for the directives and the request handler. It checks what `nginx -t` accepts and
+refuses and with which message, inheritance, and the memory of the master over ten
+reloads. A copy of the module that never frees its rules must fail that last check.
+For requests it compares the lines in the log and the answer, with rules of its own
+and with the CRS, also with a module that panics and one that gets no memory.
+
+The [live test](../ci/module-live-test.sh), `ci/run.sh live-test`, checks the answer
+and the rule ids in the log for redirects, error pages, access rules, subrequests,
+HTTP/2, keep-alive, concurrent requests, bodies and a reload. Its list `SILENT` names
+the attacks in a body that are not noticed yet. One that is noticed while it is on
+the list fails the test.
 
 ## What CI checks
 
@@ -184,14 +234,14 @@ publishes no input.
 ## The detection-only prototype
 
 The engine loads SecLang configuration and evaluates it on one request at a time.
-nginx does not use it yet: the wrapper will supply request headers and bodies. The
+The module gives it the request line and the headers, and will give it the body. The
 prototype covers request phases 1 and 2, logs what rules match, and leaves each
 request flowing. Response inspection is later work.
 
 The prototype will compare request-side CRS results with libmodsecurity and
-account for each skipped case. The planned fail-open behaviour skips a whole
-rule chain when it contains an unsupported item and logs the reason. A runtime
-engine error will be logged and the request will continue. Compatibility and
+account for each skipped case. It fails open: a rule chain with an unsupported item
+is skipped as a whole, and after a runtime error the request continues; both are
+logged. Compatibility and
 performance still need regression data and matched benchmarks. Any blocking
 mode comes after an audit. That is how you earn the remaining marks.
 
