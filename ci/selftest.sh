@@ -6,7 +6,8 @@
 # files and asserts the finding itself, so that a tool which is missing or broken does
 # not pass for one. The faults are built here at run time: none is stored in the tree.
 #
-#   ci/selftest.sh
+#   ci/selftest.sh         the checks that need no nightly Rust
+#   ci/selftest.sh fuzz    the fuzz stages
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -58,6 +59,30 @@ jobs:
 YAML
     track
 }
+
+if [ "${1:-}" = fuzz ]; then
+    fresh
+    (cd "$tree" && ci/run.sh fuzz-replay) >"$work/clean.log" 2>&1 || {
+        cat "$work/clean.log" >&2
+        echo "error: the copy without a fault does not pass" >&2
+        exit 1
+    }
+    echo "green as wanted: the copy without a fault"
+    planted="$tree/fuzz/regressions/selftest/planted"
+    export WAF_FUZZ_PLANT=1
+    printf 'fault:crash' >"$planted"
+    red 'a crash on replay' 'planted crash' ci/run.sh fuzz-replay
+    red 'a crash while fuzzing' 'planted crash' env FUZZ_SECONDS=1 ci/run.sh fuzz
+    printf 'fault:hang' >"$planted"
+    red 'a hang' 'libFuzzer: timeout after' env FUZZ_TIMEOUT=2 ci/run.sh fuzz-replay
+    printf 'fault:memory' >"$planted"
+    red 'too much memory' 'libFuzzer: out-of-memory' ci/run.sh fuzz-replay
+    rm -r "$tree/fuzz/regressions/selftest"
+    red 'a target without regressions' 'has no input in fuzz/regressions/selftest/' \
+        ci/run.sh fuzz-replay
+    echo "selftest fuzz: ok"
+    exit 0
+fi
 
 # Without a fault every check that is used below passes.
 fresh
@@ -150,6 +175,43 @@ stub "$work/extra.so" "${names[@]}" ngx_extra
 red 'an extra export' 'unexpected export: ngx_extra' ci/tools/check-symbols.sh "$work/extra.so"
 stub "$work/short.so" "${names[@]:0:3}"
 red 'a missing export' 'missing export: ngx_modules' ci/tools/check-symbols.sh "$work/short.so"
+
+fresh
+mkdir -p "$tree/crates/engine/benches"
+printf 'fn main() {\n    let _: u8 = "";\n}\n' >"$tree/crates/engine/benches/bad.rs"
+red 'a benchmark that does not compile' 'E0308' ci/run.sh bench-build
+
+fresh
+mkdir -p "$tree/.build"
+echo 'not the rule set' >"$tree/.build/crs-$(sed -n 's/^CRS_VERSION=//p' .github/versions.env).tar.gz"
+red 'another CRS archive' 'error: sha256 mismatch for .*crs-' ci/fetch-crs.sh
+
+# The nginx pin, offline: the list of releases and the tarball are made here.
+fresh
+pin="$(sed -n 's/^NGINX_MAINLINE=//p' .github/versions.env)"
+mkdir -p "$tree/.build"
+printf 'href="nginx-%s.tar.gz"\nhref="nginx-99.1.0.tar.gz"\n' "$pin" >"$work/newer"
+printf 'href="nginx-%s.tar.gz"\nhref="nginx-99.0.0.tar.gz"\n' "$pin" >"$work/current"
+red 'an old nginx pin' "nginx pin $pin is not the newest mainline 99\.1\.0" \
+    env NGINX_INDEX_FILE="$work/newer" ci/run.sh nginx-pin
+red 'a list without releases' 'is not the newest mainline \(none found\)' \
+    env NGINX_INDEX_FILE=/dev/null ci/run.sh nginx-pin
+echo 'not nginx' >"$tree/.build/nginx-$pin.tar.gz"
+mkdir -m 700 "$work/gnupg"
+gpg --homedir "$work/gnupg" --batch --quiet --passphrase '' --quick-gen-key other@example.org \
+    ed25519 sign never
+gpg --homedir "$work/gnupg" --batch --quiet --armor --detach-sign \
+    --output "$tree/.build/nginx-$pin.tar.gz.asc" "$tree/.build/nginx-$pin.tar.gz"
+gpgconf --homedir "$work/gnupg" --kill all
+red 'another nginx tarball' 'error: sha256 mismatch for .*nginx-' \
+    env NGINX_INDEX_FILE="$work/current" ci/run.sh nginx-pin
+echo 'not nginx' >"$tree/.build/nginx-$pin.tar.gz"
+sum="$(sha256sum "$tree/.build/nginx-$pin.tar.gz" | cut -d' ' -f1)"
+sed -i "s/^NGINX_MAINLINE_SHA256=.*/NGINX_MAINLINE_SHA256=$sum/" "$tree/.github/versions.env"
+red 'a signature of another key' 'is not signed by a pinned nginx key' \
+    env NGINX_INDEX_FILE="$work/current" ci/run.sh nginx-pin
+[ ! -e "$tree/.build/nginx-$pin.tar.gz.asc" ] ||
+    { echo "error: the refused signature is still cached" >&2; exit 1; }
 
 NEEDS='{"a":{"result":"success"},"b":{"result":"success"}}' ci/tools/gate.sh |
     grep -qx 'gate: green' || { echo "error: gate is not green for success" >&2; exit 1; }

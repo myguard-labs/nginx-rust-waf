@@ -7,8 +7,13 @@
 #   ci/run.sh              all stages
 #   ci/run.sh <stage>...   only these, in this order
 #
-# Stages: fmt, lint, selftest, deny, engine-deps, unit, nginx, clippy, build, symbols,
-# load. clippy, build and load need the nginx stage first, symbols and load the build.
+# Stages: fmt, lint, selftest, deny, engine-deps, unit, bench-build, fuzz-replay,
+# selftest-fuzz, nginx, clippy, build, symbols, load. Not run without their name: fuzz,
+# unit-i686, coverage, nginx-pin.
+# unit, unit-i686 and coverage fetch the pinned CRS and set WAF_CRS_DIR to it.
+# The fuzz stages need the pinned nightly. fuzz runs each target for FUZZ_SECONDS (60);
+# FUZZ_TIMEOUT (10) is the limit in seconds for one input.
+# clippy, build and load need the nginx stage first, symbols and load the build.
 # lint is lint-shellcheck, -yamllint, -actionlint, -zizmor, -workflows, -gitleaks and
 # -codespell, which can be named too. clippy-engine needs no nginx.
 # ci/install-tools.sh installs what a stage needs.
@@ -31,6 +36,7 @@ export NGINX_BUILD_DIR="$NGINX_DIR/objs"
 
 stage_fmt() {
     cargo fmt --all --check
+    cargo fmt --manifest-path fuzz/Cargo.toml --all --check
 }
 
 stage_lint_shellcheck() {
@@ -69,11 +75,9 @@ stage_lint_gitleaks() {
     )
 }
 
+# xargs: the fuzz inputs are tracked, and there can be very many.
 stage_lint_codespell() {
-    local tracked
-    tracked="$(git ls-files)"
-    # shellcheck disable=SC2086
-    codespell -- $tracked
+    git ls-files -z | xargs -0 codespell --
 }
 
 stage_lint() {
@@ -117,35 +121,138 @@ stage_engine_deps() {
     echo "$ENGINE has no nginx dependency; the check catches $MODULE"
 }
 
+stage_selftest_fuzz() {
+    ./ci/selftest.sh fuzz
+}
+
+# The parser tests read the real rule set.
+use_crs() {
+    ./ci/fetch-crs.sh
+    export WAF_CRS_DIR="$ROOT/.build/crs"
+}
+
 stage_unit() {
+    use_crs
     cargo test --locked --package "$ENGINE"
+}
+
+stage_unit_i686() {
+    use_crs
+    cargo test --locked --package "$ENGINE" --target i686-unknown-linux-gnu
+}
+
+# Benchmarks must compile. Their times mean nothing on a shared runner.
+stage_bench_build() {
+    cargo bench --locked --package "$ENGINE" --no-run
+}
+
+# A report, never a gate on a percentage.
+stage_coverage() {
+    use_crs
+    cargo llvm-cov --locked --package "$ENGINE" --html --output-dir "$ROOT/.build/coverage"
+    cargo llvm-cov report --package "$ENGINE" | tee "$ROOT/.build/coverage/summary.txt"
+}
+
+# A fuzz target is fuzz/src/bin/<name>.rs with inputs in fuzz/corpus/<name>/ and
+# fuzz/regressions/<name>/.
+fuzz_targets() {
+    local source name dir
+    for source in fuzz/src/bin/*.rs; do
+        name="$(basename "$source" .rs)"
+        for dir in "fuzz/corpus/$name" "fuzz/regressions/$name"; do
+            if [ -z "$(find "$dir" -type f -print -quit 2>/dev/null)" ]; then
+                echo "error: fuzz target $name has no input in $dir/" >&2
+                return 1
+            fi
+        done
+        echo "$name"
+    done
+}
+
+# Sets FUZZ_BIN and FUZZ_LIMITS. No --locked: a new dependency of the engine must not
+# need an edit here; cargo adds it to fuzz/Cargo.lock and keeps what is there.
+fuzz_build() {
+    local host flags
+    host="$(rustc -vV | sed -n 's/^host: //p')"
+    # What cargo-fuzz passes to rustc, so that it need not be installed.
+    flags=(-Zsanitizer=address --cfg fuzzing -Cdebug-assertions -Ccodegen-units=1
+        -Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4
+        -Cllvm-args=-sanitizer-coverage-inline-8bit-counters
+        -Cllvm-args=-sanitizer-coverage-pc-table
+        -Cllvm-args=-sanitizer-coverage-trace-compares
+        -Cllvm-args=-asan-globals=false)
+    RUSTFLAGS="${flags[*]}" CARGO_TARGET_DIR="$ROOT/target/fuzz" \
+        cargo "+$RUST_NIGHTLY_VERSION" build --release --manifest-path fuzz/Cargo.toml --target "$host"
+    FUZZ_BIN="$ROOT/target/fuzz/$host/release"
+    mkdir -p "$ROOT/.build/crashes"
+    # Time and memory for one input.
+    FUZZ_LIMITS=(-timeout="${FUZZ_TIMEOUT:-10}" -rss_limit_mb=2048 -malloc_limit_mb=512)
+}
+
+# Every input of the corpus and of the past failures, each once.
+stage_fuzz_replay() {
+    local targets name inputs
+    targets="$(fuzz_targets)"
+    fuzz_build
+    for name in $targets; do
+        # Through a file, so that a find that fails stops the stage.
+        inputs="$ROOT/.build/fuzz-inputs.$$"
+        find "fuzz/corpus/$name" "fuzz/regressions/$name" -type f -print0 >"$inputs"
+        echo "-- $name: $(tr -cd '\0' <"$inputs" | wc -c) inputs"
+        # xargs: any number of files fits.
+        xargs -0 "$FUZZ_BIN/$name" "${FUZZ_LIMITS[@]}" \
+            -artifact_prefix="$ROOT/.build/crashes/$name-" <"$inputs"
+        rm "$inputs"
+    done
+}
+
+# New inputs, one target after another. What is found stays in .build/corpus/.
+stage_fuzz() {
+    local targets name
+    targets="$(fuzz_targets)"
+    fuzz_build
+    for name in $targets; do
+        mkdir -p ".build/corpus/$name"
+        echo "-- $name"
+        "$FUZZ_BIN/$name" "${FUZZ_LIMITS[@]}" -max_total_time="${FUZZ_SECONDS:-60}" \
+            -print_final_stats=1 -artifact_prefix="$ROOT/.build/crashes/$name-" \
+            ".build/corpus/$name" "fuzz/corpus/$name" "fuzz/regressions/$name"
+    done
+}
+
+stage_nginx_pin() {
+    ./ci/tools/check-nginx-pin.sh
 }
 
 # The unpatched, checksum-pinned nginx under .build/.
 stage_nginx() {
-    local tarball="$ROOT/.build/nginx-$NGINX_MAINLINE.tar.gz"
-    local stamp="$NGINX_MAINLINE_SHA256 --with-compat"
     mkdir -p "$ROOT/.build"
-    if [ ! -f "$tarball" ]; then
-        curl -sSfL --retry 3 --max-time 300 -o "$tarball.part" \
-            "https://nginx.org/download/nginx-$NGINX_MAINLINE.tar.gz"
-        mv "$tarball.part" "$tarball"
-    fi
-    # A cached tarball is checked like a new one.
-    if ! echo "$NGINX_MAINLINE_SHA256  $tarball" | sha256sum --check --status; then
-        echo "error: sha256 mismatch for $tarball" >&2
-        rm -f "$tarball"
-        return 1
-    fi
-    if [ -x "$NGINX_DIR/objs/nginx" ] && [ "$(cat "$NGINX_DIR/.stamp" 2>/dev/null)" = "$stamp" ]; then
-        return 0
-    fi
-    rm -rf "${NGINX_DIR:?}"
-    mkdir -p "$NGINX_DIR"
-    tar -xzf "$tarball" -C "$NGINX_DIR" --strip-components=1
-    (cd "$NGINX_DIR" && ./configure --with-compat >configure.log)
-    make -C "$NGINX_DIR" -j"$CARGO_BUILD_JOBS" >"$NGINX_DIR/make.log"
-    echo "$stamp" >"$NGINX_DIR/.stamp"
+    (
+        local tarball="$ROOT/.build/nginx-$NGINX_MAINLINE.tar.gz"
+        local stamp="$NGINX_MAINLINE_SHA256 --with-compat"
+        # One at a time, also with nginx-pin: they share the download.
+        flock 9
+        if [ ! -f "$tarball" ]; then
+            curl -sSfL --retry 3 --max-time 300 -o "$tarball.part" \
+                "https://nginx.org/download/nginx-$NGINX_MAINLINE.tar.gz"
+            mv "$tarball.part" "$tarball"
+        fi
+        # A cached tarball is checked like a new one.
+        if ! echo "$NGINX_MAINLINE_SHA256  $tarball" | sha256sum --check --status; then
+            echo "error: sha256 mismatch for $tarball" >&2
+            rm -f "$tarball"
+            exit 1
+        fi
+        if [ -x "$NGINX_DIR/objs/nginx" ] && [ "$(cat "$NGINX_DIR/.stamp" 2>/dev/null)" = "$stamp" ]; then
+            exit 0
+        fi
+        rm -rf "${NGINX_DIR:?}"
+        mkdir -p "$NGINX_DIR"
+        tar -xzf "$tarball" -C "$NGINX_DIR" --strip-components=1
+        (cd "$NGINX_DIR" && ./configure --with-compat >configure.log)
+        make -C "$NGINX_DIR" -j"$CARGO_BUILD_JOBS" >"$NGINX_DIR/make.log"
+        echo "$stamp" >"$NGINX_DIR/.stamp"
+    ) 9>"$ROOT/.build/nginx.lock"
 }
 
 clippy_deny() {
@@ -173,7 +280,7 @@ stage_load() {
 }
 
 if [ "$#" -eq 0 ]; then
-    set -- fmt lint selftest deny engine-deps unit nginx clippy build symbols load
+    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz nginx clippy build symbols load
 fi
 for stage in "$@"; do
     declare -F "stage_${stage//-/_}" >/dev/null || { echo "error: no stage $stage" >&2; exit 2; }

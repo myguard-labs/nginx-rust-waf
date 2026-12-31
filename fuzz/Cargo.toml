@@ -1,0 +1,23 @@
+# Copyright (C) 2026 Thijs Eilander
+# SPDX-License-Identifier: BSD-2-Clause
+
+# A workspace of its own: libFuzzer needs a nightly Rust, the engine does not.
+# `ci/run.sh fuzz-replay` and `ci/run.sh fuzz` build it. Each file in src/bin/ is a
+# target; nothing to add here for one.
+
+[workspace]
+
+[package]
+name = "waf-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "BSD-2-Clause"
+publish = false
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+waf-engine = { path = "../crates/engine" }
+
+[profile.release]
+debug = "line-tables-only"
+overflow-checks = true
