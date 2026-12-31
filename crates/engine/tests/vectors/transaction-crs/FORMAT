@@ -1,0 +1,55 @@
+Copyright (C) 2026 Thijs Eilander
+SPDX-License-Identifier: BSD-2-Clause
+
+What libmodsecurity 3.0.19 reports for a few requests with the pinned OWASP
+CRS. crs.tv is written by ci/reference/run.sh update; do not edit it by hand.
+The cases are in ci/reference/transaction_crs.py. CRS rules are named by their
+id only.
+
+The rule set, the same for every case apart from the level N:
+
+    SecRuleEngine DetectionOnly
+    SecRequestBodyAccess On
+    Include crs-setup.conf.example
+    SecAction "id:900000,phase:1,pass,nolog,setvar:tx.blocking_paranoia_level=N"
+    Include rules/*.conf
+
+Nothing else is set, so CRS and libmodsecurity defaults hold everywhere (the
+detection level follows the blocking level, no plugins, no SecUnicodeMapFile).
+Phase 1 runs, then phase 2 with the body, then logging.
+
+One item per line, ASCII. Lines starting with "#" are comments. A case is the
+lines from "case" up to the next "case" or the end of the file, in this order:
+
+    case NAME               unique, the rest of the line
+    kind KIND               "ordinary" (nothing at level 1) or "attack"
+    request METHOD URI VERSION     VERSION as "1.1"
+    header NAME VALUE       all headers, VALUE is the rest of the line
+    body TEXT               the rest of the line, absent when empty; "\r", "\n"
+                            and "\\" stand for CR, LF and a backslash
+
+and then for each level 1 to 4:
+
+    level N
+    ids ID...               the rules that reported, sorted, each once; "ids"
+                            alone when none did
+    skipped ID...           rules that reported in 3.0.19 and that the engine
+                            does not have; absent when there is none
+    is NAME [VALUE]         TX:NAME is VALUE
+    no NAME                 TX:NAME is not set
+
+The engine must report the "ids" ids. An id on a "skipped" line is one the
+loader leaves out, so the engine cannot report it. The loader's report has
+these as Skip entries:
+
+    reason Phase, item "3", "4" or "5"      every rule of those phases
+    reason Action, item "initcol"           901320
+    reason Ctl, item "forceRequestBodyVariable"   901340, 920480
+    reason Ctl, item "auditEngine"          905100, 905110
+
+A test should check that no id on an "ids" line is in that list and that every
+id on a "skipped" line is.
+
+Only ids and the six anomaly score totals are compared: no message, log data or
+MATCHED_VAR, which in 3.0.19 can depend on the order in which it walks a
+collection. No id or score in these cases is known to depend on that order.

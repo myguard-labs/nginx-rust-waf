@@ -11,7 +11,7 @@ see the handler. Bring a chair. We may be here some time.
 
 | Crate | Present responsibility |
 | --- | --- |
-| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine; its parts are listed under [Parts of the engine](#parts-of-the-engine). It does not evaluate rules and inspects nothing yet. It forbids unsafe code and has no nginx dependency. |
+| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine; its parts are listed under [Parts of the engine](#parts-of-the-engine). The module does not call it yet. It forbids unsafe code and has no nginx dependency. |
 | [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
 
 `ci/run.sh engine-deps` checks the engine's normal, build, and development
@@ -52,6 +52,10 @@ bench gets detention.
 - [`seclang`](../crates/engine/src/seclang/mod.rs) parses and loads SecLang
   rules. A rule whose macro selects by a regular expression (`%{tx./re/}`) is
   skipped and reported.
+- [`transaction`](../crates/engine/src/transaction/mod.rs) runs the rules of
+  phases 1 and 2 on one request, in the order of libmodsecurity 3.0.19, and
+  reports which ones matched. It stops no request. Work over a limit is left
+  out and sets a flag.
 - [`transform`](../crates/engine/src/transform/mod.rs) has the transformations
   of the CRS (`t:`).
 - [`tx`](../crates/engine/src/tx/mod.rs) keeps the TX variables of a request:
@@ -142,8 +146,8 @@ publishes no input.
 
 ## The detection-only prototype
 
-The engine loads SecLang configuration today and does not yet evaluate incoming
-requests. The nginx wrapper will supply request headers and bodies to it. The
+The engine loads SecLang configuration and evaluates it on one request at a time.
+nginx does not use it yet: the wrapper will supply request headers and bodies. The
 prototype covers request phases 1 and 2, logs what rules match, and leaves each
 request flowing. Response inspection is later work.
 

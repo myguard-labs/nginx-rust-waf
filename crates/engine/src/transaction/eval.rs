@@ -1,0 +1,691 @@
+// Copyright (C) 2026 Thijs Eilander
+// SPDX-License-Identifier: BSD-2-Clause
+
+//! The order in which rules, links, values and actions run.
+
+use std::cell::Cell;
+use std::io::Write as _;
+use std::mem;
+
+use super::report::{Event, Flag, Flags, Message, Report};
+use super::variables::{Body, Matched, Pairs, Variables, full_name};
+use super::{Choice, Limits};
+use crate::operators::Captures;
+use crate::program::{Matcher, Program};
+use crate::request::{self, Request, View};
+use crate::seclang::{
+    Assign, Ctl, Id, IndexList, Key, Link, Number, Part, RuleSet, Selector, Str, Target, Text,
+    TxName, Var,
+};
+use crate::tx::Tx;
+
+/// Values up to this length are not counted for [`Limits::work`]. It is also what a value
+/// costs that is one of many in a copy, however short it is.
+const FREE: usize = 64;
+/// What it costs to look at a name to find the value of a macro.
+const LOOK: usize = 8;
+
+/// What a transaction keeps between its phases, and buffers that are used again.
+#[derive(Debug)]
+pub(super) struct State {
+    pub tx: Tx,
+    pub report: Report,
+    pub choice: Choice,
+    /// One bit per rule. Empty as long as none is removed.
+    removed_rules: Vec<u64>,
+    removed_targets: Vec<(Id<IndexList>, Target)>,
+    work_left: Cell<usize>,
+    /// Something was left out since there was too little of it.
+    work_over: Cell<bool>,
+    matched: Matched,
+    captures: Captures,
+    /// The values of a target that actions can change.
+    copy: Pairs,
+    text: Vec<u8>,
+    current: Vec<u8>,
+    next: Vec<u8>,
+}
+
+impl State {
+    pub fn new(limits: &Limits, choice: Choice) -> Self {
+        let mut tx = Tx::new(limits.tx);
+        // A full store takes no new name, so these are made first.
+        for flag in Flag::ALL {
+            tx.set(flag.name().as_bytes(), b"");
+            tx.unset(flag.name().as_bytes());
+        }
+        Self {
+            tx,
+            report: Report::default(),
+            choice,
+            removed_rules: Vec::new(),
+            removed_targets: Vec::new(),
+            work_left: Cell::new(limits.work),
+            work_over: Cell::new(false),
+            matched: Matched::default(),
+            captures: Captures::new(),
+            copy: Pairs::default(),
+            text: Vec::new(),
+            current: Vec::new(),
+            next: Vec::new(),
+        }
+    }
+
+    /// Takes over what was seen when the head or the body was read.
+    pub fn read_flags(&mut self, request: &Request, body: Flags) {
+        let mut flags = body;
+        for flag in request::Flag::ALL {
+            if request.has(flag) {
+                flags.insert(flag.into());
+            }
+        }
+        for flag in flags.iter() {
+            self.flag(flag, None);
+        }
+        self.see_limits(None);
+    }
+
+    /// Sets a flag, with an event when something was left out. Only the first one of each
+    /// kind counts, so there is always room for it.
+    fn flag(&mut self, flag: Flag, link: Option<usize>) {
+        if self.report.has(flag) {
+            return;
+        }
+        self.report.set(flag);
+        self.tx.set(flag.name().as_bytes(), b"1");
+        if flag.left_out() {
+            self.report.push(Event::Flag { flag, link });
+        }
+    }
+
+    /// Sets the flags of the limits that are noted where they are reached.
+    fn see_limits(&mut self, link: Option<usize>) {
+        if self.tx.limit_hit() {
+            self.flag(Flag::TxLimit, link);
+        }
+        if self.work_over.get() {
+            self.flag(Flag::WorkLimit, link);
+        }
+    }
+
+    /// Takes the work on this many bytes from what is left. False when that was too little.
+    fn charge(&self, bytes: usize) -> bool {
+        if bytes <= FREE {
+            return true;
+        }
+        let left = self.work_left.get().checked_sub(bytes);
+        match left {
+            Some(left) => self.work_left.set(left),
+            None => self.work_over.set(true),
+        }
+        left.is_some()
+    }
+}
+
+/// A value and what can select it.
+#[derive(Clone, Copy)]
+struct Item<'a> {
+    var: Var,
+    name: &'a [u8],
+    key: NameKey,
+    value: &'a [u8],
+}
+
+impl<'a> Item<'a> {
+    fn text(var: Var, name: &'a [u8], value: &'a [u8]) -> Self {
+        Self {
+            var,
+            name,
+            key: NameKey::Text,
+            value,
+        }
+    }
+}
+
+/// How the name of a value compares with a key of a rule.
+#[derive(Clone, Copy)]
+enum NameKey {
+    /// It was looked up already.
+    Number(Option<Id<Key>>),
+    Text,
+    /// It is the count of a whole variable and has no name.
+    All,
+}
+
+/// One phase on one request.
+pub(super) struct Run<'r> {
+    program: &'r Program,
+    rules: &'r RuleSet,
+    limits: &'r Limits,
+    view: View<'r>,
+    body: &'r Body<'r>,
+    state: &'r mut State,
+    /// The link that is running.
+    at: usize,
+    /// Its values that matched.
+    matches: usize,
+    incomplete: bool,
+    /// What `ctl` removed from it.
+    removed: Vec<Target>,
+}
+
+impl<'r> Run<'r> {
+    pub fn new(
+        program: &'r Program,
+        limits: &'r Limits,
+        request: &'r Request,
+        body: &'r Body<'r>,
+        state: &'r mut State,
+    ) -> Self {
+        Self {
+            program,
+            rules: program.rules(),
+            limits,
+            view: request.view(body.bytes),
+            body,
+            state,
+            at: 0,
+            matches: 0,
+            incomplete: false,
+            removed: Vec::new(),
+        }
+    }
+
+    pub fn phase(mut self, phase: usize) {
+        let rules = self.rules.phase(phase);
+        let mut rule = rules.start;
+        while rule < rules.end {
+            let mut next = rule + 1;
+            if self.program.runs(rule) && !self.is_removed(rule) {
+                // Never back, so that the loop ends.
+                next = next.max(self.rule(rule));
+            }
+            rule = next;
+        }
+        self.state.matched.clear();
+    }
+
+    fn is_removed(&self, rule: usize) -> bool {
+        let word = self.state.removed_rules.get(rule / 64);
+        word.is_some_and(|word| word >> (rule % 64) & 1 != 0)
+    }
+
+    /// Gives the rule to go on with, 0 for the next one.
+    fn rule(&mut self, rule: usize) -> usize {
+        let links = self.rules.rule(rule);
+        self.state.matched.clear();
+        for link in links.clone() {
+            self.at = link;
+            let matched = self.link(&self.rules.links[link]);
+            self.state.see_limits(Some(link));
+            if !matched {
+                return 0;
+            }
+        }
+        let first = links.start;
+        // As in 3.0.19, multiMatch in any link reports the rule in spite of "nolog".
+        let mut reports = self.rules.meta[first].log;
+        let (mut next, mut msg, mut logdata) = (0, None, None);
+        for link in links.clone().rev() {
+            for &ctl in &self.program.effects(link).ctls {
+                self.ctl(ctl);
+            }
+            let meta = &self.rules.meta[link];
+            reports |= self.rules.links[link].multi_match;
+            next = self.rules.links[link].skip_to.unwrap_or(next);
+            msg = meta.msg.or(msg);
+            logdata = meta.logdata.or(logdata);
+        }
+        if reports && (self.program.matcher(first).is_some() || msg.is_some()) {
+            self.at = first;
+            self.report(msg, logdata);
+            self.state.see_limits(Some(first));
+        }
+        next as usize
+    }
+
+    /// Whether any value matched. All of them are inspected.
+    fn link(&mut self, link: &Link) -> bool {
+        let Some(matcher) = self.program.matcher(self.at) else {
+            self.set_vars();
+            return true;
+        };
+        self.matches = 0;
+        self.incomplete = false;
+        self.find_removed();
+        for target in self.rules.targets.get(link.targets) {
+            if target.count {
+                self.count(link, matcher, target);
+            } else {
+                self.values(link, matcher, target);
+            }
+        }
+        self.matches > 0
+    }
+
+    fn find_removed(&mut self) {
+        self.removed.clear();
+        for &(links, target) in &self.state.removed_targets {
+            let links = self.rules.indexes.get(links);
+            if links.binary_search(&(self.at as u32)).is_ok() {
+                self.removed.push(target);
+            }
+        }
+    }
+
+    fn count(&mut self, link: &Link, matcher: &Matcher, target: &Target) {
+        let same = |other: &Target| other.var == target.var && other.selector == target.selector;
+        if self.removed.iter().any(same) {
+            return;
+        }
+        let mut number = 0_usize;
+        let over = self.state.work_over.replace(false);
+        self.each(target, |_, _| {
+            number += 1;
+            true
+        });
+        // A count without the names or values that were too much work would be wrong.
+        if self.state.work_over.get() {
+            return;
+        }
+        self.state.work_over.set(over);
+        let mut digits = [0; 20];
+        let mut rest = &mut digits[..];
+        // 20 digits hold every number.
+        let _ = write!(rest, "{number}");
+        let length = 20 - rest.len();
+        let (name, key) = match target.selector {
+            Selector::All => (&b""[..], NameKey::All),
+            Selector::Key(key) => (self.rules.keys.get(key), NameKey::Text),
+            Selector::Regex(text) => (self.rules.strings.get(text), NameKey::Text),
+        };
+        let item = Item {
+            var: target.var,
+            name,
+            key,
+            value: &digits[..length],
+        };
+        self.inspect(link, matcher, item);
+    }
+
+    fn values(&mut self, link: &Link, matcher: &Matcher, target: &Target) {
+        self.each(target, |run, item| {
+            run.is_excluded(link, item) || run.inspect(link, matcher, item)
+        });
+    }
+
+    /// Calls `take` for each value that the target selects, until it returns false.
+    fn each(&mut self, target: &Target, mut take: impl FnMut(&mut Self, Item<'_>) -> bool) {
+        let (var, selector) = (target.var, target.selector);
+        if let Some(mut values) = self.body.request_values(self.view, var) {
+            if let Selector::Key(key) = selector {
+                values = values.with_key(key);
+            }
+            for value in values {
+                let item = Item {
+                    var,
+                    name: value.name,
+                    key: NameKey::Number(value.key),
+                    value: value.value,
+                };
+                if self.selects(selector, item) && !take(self, item) {
+                    break;
+                }
+            }
+            return;
+        }
+        let changes = matches!(
+            var,
+            Var::Tx
+                | Var::MatchedVar
+                | Var::MatchedVarName
+                | Var::MatchedVars
+                | Var::MatchedVarsNames
+        );
+        if !changes {
+            let body = self.body;
+            body.each(var, self.state.choice, |name, value| {
+                let item = Item::text(var, name, value);
+                !self.selects(selector, item) || take(self, item)
+            });
+            return;
+        }
+        // The actions of one value can change the others, but only for the next target.
+        let mut copy = mem::take(&mut self.state.copy);
+        copy.clear();
+        self.copy(var, selector, &mut copy);
+        for index in 0..copy.len() {
+            let Some((name, value)) = copy.get(index) else {
+                break;
+            };
+            if !take(self, Item::text(var, name, value)) {
+                break;
+            }
+        }
+        self.state.copy = copy;
+    }
+
+    /// Copies the values that are selected, as far as the work limit allows.
+    fn copy(&self, var: Var, selector: Selector, copy: &mut Pairs) {
+        let state = &*self.state;
+        let mut first = true;
+        let mut push = |name: &[u8], value: &[u8]| {
+            // Very many short ones have to count too.
+            let look = name.len() + if first { 0 } else { FREE };
+            first = false;
+            if !state.charge(look) {
+                return false;
+            }
+            if self.selects(selector, Item::text(var, name, value)) && state.charge(value.len()) {
+                copy.push(&[name], value);
+            }
+            true
+        };
+        if var == Var::Tx {
+            let vars = self.variables();
+            if let Selector::Key(key) = selector {
+                let name = self.rules.keys.get(key);
+                if let Some(value) = state.tx.get(name, &vars) {
+                    push(name, value);
+                }
+            } else {
+                let _ = state.tx.iter(&vars).all(|(name, value)| push(name, value));
+            }
+        } else {
+            state.matched.each(var, push);
+        }
+    }
+
+    fn selects(&self, selector: Selector, item: Item<'_>) -> bool {
+        match (selector, item.key) {
+            (Selector::All, _) => true,
+            (Selector::Key(key), NameKey::Number(number)) => number == Some(key),
+            (Selector::Key(key), NameKey::Text | NameKey::All) => {
+                self.rules.keys.get(key).eq_ignore_ascii_case(item.name)
+            }
+            (Selector::Regex(text), _) => self.name_matches(text, item),
+        }
+    }
+
+    fn name_matches(&self, expression: Id<Str>, item: Item<'_>) -> bool {
+        let Some(regex) = self.program.key_regex(expression) else {
+            return false;
+        };
+        if item.var == Var::Tx
+            && let Some(known) = &regex.known
+            && let Some(number) = self.program.key_number(item.name)
+        {
+            return known.binary_search(&number).is_ok();
+        }
+        self.state.charge(item.name.len()) && regex.pattern.is_match(item.name)
+    }
+
+    /// Whether the rule or `ctl` takes the value out. Also when that is not known, since
+    /// there was too little work left to read the name.
+    fn is_excluded(&self, link: &Link, item: Item<'_>) -> bool {
+        let over = self.state.work_over.replace(false);
+        let targets = self.rules.targets.get(link.exclusions).iter();
+        let mut targets = targets.chain(&self.removed);
+        let excluded =
+            targets.any(|target| target.var == item.var && self.selects(target.selector, item));
+        let unread = self.state.work_over.get();
+        self.state.work_over.set(over || unread);
+        excluded || unread
+    }
+
+    /// Transforms a value and gives it to the operator: the result, or with multiMatch
+    /// the value itself and then every result that is different from the one before it.
+    /// False when the link had enough matches before it: this value is not inspected.
+    fn inspect(&mut self, link: &Link, matcher: &Matcher, item: Item<'_>) -> bool {
+        if self.matches >= self.limits.matches {
+            self.flag(Flag::MatchesLimit);
+            return false;
+        }
+        let mut current = mem::take(&mut self.state.current);
+        let mut next = mem::take(&mut self.state.next);
+        let mut changed = false;
+        let mut whole = true;
+        if link.multi_match {
+            self.check(link, matcher, item);
+        }
+        for &node in self.program.path(self.at) {
+            let step = self.program.steps()[node as usize - 1].transformation;
+            let value = if changed { &current } else { item.value };
+            if !self.state.charge(value.len()) {
+                whole = false;
+                break;
+            }
+            if step.apply_into(value, &mut next) {
+                mem::swap(&mut current, &mut next);
+                changed = true;
+                if link.multi_match {
+                    if self.matches >= self.limits.matches {
+                        self.flag(Flag::MatchesLimit);
+                        break;
+                    }
+                    let value = &current;
+                    self.check(link, matcher, Item { value, ..item });
+                }
+            }
+        }
+        if whole && !link.multi_match {
+            let value = if changed { &current } else { item.value };
+            self.check(link, matcher, Item { value, ..item });
+        }
+        self.state.current = current;
+        self.state.next = next;
+        true
+    }
+
+    /// Runs the operator on one value, and the actions that belong to a match.
+    fn check(&mut self, link: &Link, matcher: &Matcher, item: Item<'_>) {
+        if !self.state.charge(item.value.len()) {
+            return;
+        }
+        let mut captured = false;
+        let matched = match matcher {
+            Matcher::Compiled(operator) => {
+                let state = &mut *self.state;
+                let captures = link.capture.then_some(&mut state.captures);
+                let outcome = operator.call(item.value, captures);
+                if outcome.incomplete && !outcome.matched {
+                    self.set_incomplete();
+                    return;
+                }
+                captured = outcome.matched && link.capture;
+                outcome.matched
+            }
+            Matcher::Late {
+                comparison,
+                argument,
+            } => {
+                // A text of one piece is read where it is, others are built.
+                let copies = self.rules.texts.get(*argument).len() > 1;
+                if !self.can_expand(*argument, copies) {
+                    return;
+                }
+                let mut text = mem::take(&mut self.state.text);
+                let vars = self.variables();
+                let state = &*self.state;
+                let argument = state.tx.expand(self.rules, *argument, &vars, &mut text);
+                let fits = state.charge(argument.len());
+                let matched = fits && comparison.matches(argument, item.value);
+                self.state.text = text;
+                if !fits {
+                    return;
+                }
+                matched
+            }
+        };
+        let counts = matched != link.negated;
+        // MATCHED_VARS gets a copy of both. Without it the match changes nothing.
+        if counts && !(self.state.charge(item.name.len()) && self.state.charge(item.value.len())) {
+            return;
+        }
+        // With "!" the captures of a match stay too.
+        if captured {
+            let state = &mut *self.state;
+            state.tx.capture(&state.captures, item.value, None);
+        }
+        if !counts {
+            return;
+        }
+        self.matches += 1;
+        let all = matches!(item.key, NameKey::All);
+        let name = full_name(item.var, (!all).then_some(item.name));
+        let limit = self.limits.matched;
+        if !self.state.matched.push(&name, item.value, limit) {
+            self.flag(Flag::MatchedVarsLimit);
+        }
+        self.set_vars();
+    }
+
+    /// Whether the work that is left is enough to find the values in this text, and to copy
+    /// them if it `copies`, and takes it. What the rule itself has in it is not counted.
+    /// A search ends when it is too much work. It is taken also when the answer is no.
+    fn can_expand(&self, text: Id<Text>, copies: bool) -> bool {
+        let vars = self.variables();
+        let left = self.state.work_left.get();
+        let most = left.max(FREE) / LOOK;
+        let (mut length, mut looks) = (0, 0);
+        for &part in self.rules.texts.get(text) {
+            let Part::Macro { var, key } = part else {
+                continue;
+            };
+            // TX needs no search.
+            if var == Var::Tx && !copies {
+                continue;
+            }
+            let key = key.map(|key| self.rules.keys.get(key));
+            let (value, seen) = match (var, key) {
+                (Var::Tx, Some(name)) => (self.state.tx.get(name, &vars), 0),
+                (Var::Tx, None) => (self.state.tx.iter(&vars).next().map(|(_, value)| value), 0),
+                _ => vars.find(var, key, most),
+            };
+            if copies {
+                length += value.map_or(0, <[u8]>::len);
+            }
+            looks += seen * LOOK;
+        }
+        let fits = self.state.charge(length + looks);
+        if !fits && looks > FREE {
+            self.state.work_left.set(left.saturating_sub(looks));
+        }
+        fits
+    }
+
+    /// Without enough work left, a variable keeps the value that it had.
+    fn set_vars(&mut self) {
+        for &(name, value) in &self.program.effects(self.at).setvars {
+            let name_text = match name {
+                TxName::Dynamic(text) => Some(text),
+                TxName::Fixed(_) => None,
+            };
+            let value_text = match value {
+                Assign::Set(text)
+                | Assign::Add(Number::Dynamic(text))
+                | Assign::Subtract(Number::Dynamic(text)) => Some(text),
+                _ => None,
+            };
+            let mut texts = name_text.into_iter().chain(value_text);
+            if !texts.all(|text| self.can_expand(text, true)) {
+                continue;
+            }
+            let state = &mut *self.state;
+            let vars = Variables {
+                view: self.view,
+                body: self.body,
+                choice: state.choice,
+                matched: &state.matched,
+            };
+            state.tx.set_var(self.rules, name, value, &vars);
+        }
+    }
+
+    fn ctl(&mut self, ctl: Ctl) {
+        let state = &mut *self.state;
+        match ctl {
+            Ctl::RemoveRules(rules) => {
+                state.removed_rules.resize(self.rules.len().div_ceil(64), 0);
+                for &rule in self.rules.indexes.get(rules) {
+                    state.removed_rules[rule as usize / 64] |= 1 << (rule % 64);
+                }
+            }
+            Ctl::RemoveTarget { links, target } => {
+                if !state.removed_targets.contains(&(links, target)) {
+                    state.removed_targets.push((links, target));
+                }
+            }
+            Ctl::BodyProcessor(processor) => state.choice.set(processor),
+            Ctl::Other { .. } => {}
+        }
+    }
+
+    fn report(&mut self, msg: Option<Id<Text>>, logdata: Option<Id<Text>>) {
+        if !self.has_room() {
+            return;
+        }
+        let meta = &self.rules.meta[self.at];
+        let message = Message {
+            link: self.at,
+            id: meta.id,
+            log: meta.log,
+            msg: self.text(msg),
+            logdata: self.text(logdata),
+        };
+        self.state.report.push(Event::Rule(message));
+    }
+
+    /// Whether one more event can be kept, apart from the first of each flag.
+    fn has_room(&mut self) -> bool {
+        let room = self.state.report.events().len() < self.limits.events;
+        if !room {
+            self.flag(Flag::EventsLimit);
+        }
+        room
+    }
+
+    /// Not counted as work: the limit of the events keeps the number of texts small.
+    fn text(&mut self, text: Option<Id<Text>>) -> Box<[u8]> {
+        let Some(text) = text else {
+            return Box::default();
+        };
+        let mut buffer = mem::take(&mut self.state.text);
+        let vars = self.variables();
+        let whole = self.state.tx.expand(self.rules, text, &vars, &mut buffer);
+        let kept = whole.get(..self.limits.text);
+        let cut = kept.is_some_and(|kept| kept.len() < whole.len());
+        let kept = kept.unwrap_or(whole).into();
+        self.state.text = buffer;
+        if cut {
+            self.flag(Flag::TextLimit);
+        }
+        kept
+    }
+
+    fn variables(&self) -> Variables<'_> {
+        Variables {
+            view: self.view,
+            body: self.body,
+            choice: self.state.choice,
+            matched: &self.state.matched,
+        }
+    }
+
+    /// Every link says it once.
+    fn set_incomplete(&mut self) {
+        if mem::replace(&mut self.incomplete, true) {
+            return;
+        }
+        let flag = Flag::Incomplete;
+        if self.state.report.has(flag) && self.has_room() {
+            let link = Some(self.at);
+            self.state.report.push(Event::Flag { flag, link });
+        }
+        self.flag(flag);
+    }
+
+    fn flag(&mut self, flag: Flag) {
+        self.state.flag(flag, Some(self.at));
+    }
+}

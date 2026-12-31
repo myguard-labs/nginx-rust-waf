@@ -1,0 +1,45 @@
+Copyright (C) 2026 Thijs Eilander
+SPDX-License-Identifier: BSD-2-Clause
+
+Results of libmodsecurity 3.0.19 on a rule set and one request.
+transaction.tv is written by ci/reference/run.sh update; do not edit it by
+hand. The cases are in ci/reference/transaction_cases.py.
+
+One item per line, ASCII. Lines starting with "#" are comments. A case is the
+lines from "case" up to the next "case" or the end of the file, in this order:
+
+    case NAME                      unique, the rest of the line
+    rule TEXT                      one line of the rule file, in order; the
+                                   links of a chain are lines of their own
+    request METHOD URI VERSION     VERSION as "1.1"
+    header NAME VALUE              VALUE is the rest of the line
+    body TEXT                      the rest of the line, absent when empty
+    body-crlf TEXT                 instead of body: a body with CR LF line ends,
+                                   each written as the characters \r\n
+    ids ID...                      the rules that reported, in order; "ids"
+                                   alone when none did
+    is NAME [VALUE]                TX:NAME is VALUE, the text between the
+                                   first "[" and the last "]"
+    no NAME                        TX:NAME is not set
+
+The rule file starts with "SecRuleEngine On" and "SecRequestBodyAccess On",
+which the cases do not repeat. A form body has its Content-Type header in the
+case. A case with a body and no Content-Type header sends none. Phase 1 runs,
+then phase 2 with the body.
+
+"ids" holds each id once. A rule with "log" reports, with or without a msg; a
+SecAction reports only with a msg. A match of a link with "multiMatch" reports
+the rule in spite of "nolog". A chain reports the id of its starter.
+Only the variables named by "is" and "no" lines are compared. No expected
+value depends on the order in which 3.0.19 walks a collection.
+
+known-differences (written by hand) names the cases where the engine must not
+give the result of the vector. "#" starts a comment line. A case is a line with
+its reason, and below it, after four blanks, each line that differs, as the
+engine would have it:
+
+    case name | reason
+        is NAME [VALUE]
+
+The engine has to give exactly these lines and the vector in all others, so
+that an entry which stops being true fails, and so does one more difference.

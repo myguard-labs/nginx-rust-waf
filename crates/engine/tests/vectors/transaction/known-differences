@@ -1,0 +1,22 @@
+# Copyright (C) 2026 Thijs Eilander
+# SPDX-License-Identifier: BSD-2-Clause
+repeated group that can be empty, read by a later rule | @rx keeps the last non-empty round of (a*)+, 3.0.19 keeps the empty one
+    ids 1 2
+    is 1 [aaa]
+name of a count of an argument | the rule set keeps the keys of rules in lower case, 3.0.19 keeps them as written
+    is n [ARGS:ab]
+name of a count of an argument in another case | the rule set keeps the keys of rules in lower case, 3.0.19 keeps them as written
+    is n [ARGS:ab]
+name of a count of a missing argument | the rule set keeps the keys of rules in lower case, 3.0.19 keeps them as written
+    is n [ARGS:no]
+name of a count of a header | the rule set keeps the keys of rules in lower case, 3.0.19 keeps them as written
+    is n [REQUEST_HEADERS:x-ab]
+name of a count of a TX key | the rule set keeps the keys of rules in lower case, 3.0.19 keeps them as written
+    is n [TX:mykey]
+name of a TX key with capitals, as written | the rule set keeps the keys of rules in lower case, 3.0.19 keeps them as written
+    is n [TX:mykey]
+name of a TX key with capitals, found by a key regex | the rule set keeps the keys of rules in lower case, 3.0.19 keeps them as written
+    is n [TX:mykey]
+# A chain that did not match is not reported: that would say that the rule matched.
+reported: nolog chain, multiMatch in link 1, link 2 fails | 3.0.19 reports a rule for a match of a link with multiMatch, also when a later link fails; the engine reports only a whole chain
+    ids 2
