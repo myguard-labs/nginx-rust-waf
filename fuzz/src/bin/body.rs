@@ -387,17 +387,63 @@ fn check_multipart(body: &[u8], limits: &Limits, outcome: &Outcome, open: &Outco
     assert!(!(has(events, Flag::UnmatchedBoundary) && has(events, Flag::UnmatchedBoundaryInPart)));
 }
 
+/// The boundary, when it needs no reading of the header.
+fn plain_boundary(content_type: &[u8]) -> Option<&[u8]> {
+    let boundary = content_type.strip_prefix(TYPE)?;
+    let plain = |b: &u8| b.is_ascii_alphanumeric() || b"+_-.".contains(b);
+    (!boundary.is_empty() && boundary.iter().all(plain)).then_some(boundary)
+}
+
+/// The exact count against the no-files limit, for a body with a plain boundary that
+/// has no flag without limits: then it is boundary lines, header lines and data, and
+/// all but the boundary lines, the line breaks before them and the files is counted,
+/// with a copy of the part name for each header line.
+fn check_count(
+    content_type: &[u8],
+    body: &[u8],
+    limits: &Limits,
+    (_, result): &Outcome,
+    (all, all_result): &Outcome,
+) {
+    let Some(boundary) = plain_boundary(content_type) else {
+        return;
+    };
+    let flagged = all.iter().any(|event| matches!(event, Event::Flag(_)));
+    if body.is_empty() || all_result.is_err() || flagged {
+        return;
+    }
+    let (mut uploaded, mut copies) = (0, 0);
+    for event in all {
+        match event {
+            Event::File { content, .. } => uploaded += content.len(),
+            Event::Header(name, _) => copies += name.0.len(),
+            _ => {}
+        }
+    }
+    let parts = arguments(all).len() + files(all).len();
+    let delimiter = boundary.len() + 2;
+    // `--b` and CR LF before each part and CR LF after it, then `--b--`.
+    let last = delimiter + 2 + 2 * usize::from(body.ends_with(b"\r\n"));
+    let counted = body.len() - uploaded - parts * (delimiter + 4) - last;
+    let over = if limits.no_files == usize::MAX {
+        copies > NAME_COPIES
+    } else {
+        counted + copies > limits.no_files
+    };
+    assert_eq!(
+        *result == Err(Error::NoFilesLimit),
+        over,
+        "the no-files count, {counted} and {copies}"
+    );
+}
+
 /// A boundary that needs no reading of the header. No line of a part starts with it, but
 /// for the first one, which is always data and then flagged. Each part ends where a line
 /// starts with it, without the line break before it.
 fn check_split(content_type: &[u8], body: &[u8], (events, _): &Outcome) {
-    let Some(boundary) = content_type.strip_prefix(TYPE) else {
+    let Some(boundary) = plain_boundary(content_type) else {
         return;
     };
-    let plain = |b: &u8| b.is_ascii_alphanumeric() || b"+_-.".contains(b);
-    if boundary.is_empty() || !boundary.iter().all(plain) {
-        return;
-    }
     let delimiter = [b"--", boundary].concat();
     let line = [b"\n", &delimiter[..]].concat();
     for event in events {
@@ -600,6 +646,7 @@ fn check_json(body: &[u8], limits: &Limits, outcome: &Outcome, open: &Outcome) {
         );
         return;
     }
+    assert!(*result != Err(Error::NoFilesLimit), "under the limit");
     let (found, kept) = (arguments(events), arguments(all));
     assert!(kept.starts_with(&found), "a limit changes an argument");
     let deep = has(events, Flag::DepthLimit);
@@ -766,6 +813,7 @@ fuzz_target!(|data: &[u8]| {
             };
             let open = run(processor, &content_type, body, &open);
             check_multipart(body, &limits, &outcome, &open);
+            check_count(&content_type, body, &limits, &outcome, &open);
             check_split(&content_type, body, &outcome);
         }
     }
