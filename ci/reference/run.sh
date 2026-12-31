@@ -9,7 +9,8 @@
 # ones with the pinned CRS in vectors/transaction-crs/ (transaction_crs.py) and
 # vectors/body-crs/ (body_crs.py), the specification cases in
 # vectors/spec-profiles/ (spec_profiles.py) and what is refused in
-# vectors/decision/ (reference.cc, decision_cases.py).
+# vectors/decision/ (reference.cc, decision_cases.py), and the base rules in
+# vectors/base/ (reference.cc, base_cases.py).
 #
 #   ci/reference/run.sh             regenerate, fail when the committed files differ
 #   ci/reference/run.sh update      regenerate and replace the committed files
@@ -141,6 +142,7 @@ generate() {
     done
     generate_body "$out/body"
     python3 -I "$SRC/transaction_cases.py" "$WORK/reference" "$out/transaction"
+    python3 -I "$SRC/base_cases.py" "$WORK/reference" "$ROOT/conf/waf-base.conf" "$out/base"
     python3 -I "$SRC/transaction_crs.py" "$WORK/reference" "$WORK/crs" "$out/transaction-crs"
     python3 -I "$SRC/body_crs.py" "$WORK/reference" "$WORK/crs" \
         "$WORK/src/modsecurity.conf-recommended" "$out/body-crs"
@@ -305,6 +307,8 @@ run_update() {
     cp "$WORK"/vectors/body/*.tv "$VECTORS/body/"
     mkdir -p "$VECTORS/transaction"
     cp "$WORK"/vectors/transaction/*.tv "$VECTORS/transaction/"
+    mkdir -p "$VECTORS/base"
+    cp "$WORK"/vectors/base/*.tv "$VECTORS/base/"
     mkdir -p "$VECTORS/transaction-crs"
     cp "$WORK"/vectors/transaction-crs/*.tv "$VECTORS/transaction-crs/"
     mkdir -p "$VECTORS/body-crs"
@@ -331,7 +335,7 @@ run_container() {
         apt-get install -y -qq --no-install-recommends g++ make pkg-config curl ca-certificates git \
             python3 libpcre2-dev libxml2-dev libyajl-dev >/dev/null
         mkdir -p /work/crates/engine/tests
-        cp -a /repo/ci /work/
+        cp -a /repo/ci /repo/conf /work/
         cp -a /repo/crates/engine/tests/vectors /work/crates/engine/tests/
         REFERENCE_BUILD=1 REFERENCE_DIR=/tmp/reference /work/ci/reference/run.sh
     '

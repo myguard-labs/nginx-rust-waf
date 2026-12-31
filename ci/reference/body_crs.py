@@ -15,7 +15,7 @@ import tempfile
 
 LEVELS = (1, 2, 3, 4)
 SCORES = ["blocking_inbound_anomaly_score", "detection_inbound_anomaly_score"]
-BASE_IDS = [200000, 200001, 200007, 200002, 200003, 200004]
+BASE_IDS = [200000, 200001, 200007, 200002, 200003, 200004, 200016, 200005, 200009, 200017]
 # The rules of phases 1 and 2 that the engine's loader does not support
 # (crates/engine/tests/seclang_crs.rs). All rules of phases 3 to 5 are added.
 UNSUPPORTED = {901320, 901340, 905100, 905110, 920480}

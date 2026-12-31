@@ -18,6 +18,7 @@ use waf_engine::seclang::{
 use waf_engine::transaction::{Engine, Event, Flag, Limits, Transaction};
 
 const VECTORS: &str = include_str!("vectors/transaction/transaction.tv");
+const BASE: &str = include_str!("vectors/base/base.tv");
 const DIFFERENCES: &str = include_str!("vectors/transaction/known-differences");
 
 #[derive(Debug, Default)]
@@ -36,7 +37,10 @@ struct Case<'a> {
 
 fn cases() -> Vec<Case<'static>> {
     let mut cases: Vec<Case> = Vec::new();
-    let lines = VECTORS.lines().filter(|line| !line.starts_with('#'));
+    let lines = VECTORS
+        .lines()
+        .chain(BASE.lines())
+        .filter(|line| !line.starts_with('#'));
     for line in lines {
         let (kind, rest) = line.split_once(' ').unwrap_or((line, ""));
         if kind == "case" {
@@ -208,7 +212,7 @@ fn vectors_give_the_result_of_the_reference() {
     }
     assert!(failed.is_empty(), "\n{failed}");
     assert!(known.is_empty(), "no such case: {known:?}");
-    assert_eq!(cases.len(), 314);
+    assert_eq!(cases.len(), 337);
 }
 
 fn request<'a>(rules: &str, header: &'a str) -> Case<'a> {

@@ -98,6 +98,7 @@ unsafe fn log_failure(
         write(
             log_of(&*r),
             NGX_LOG_ERR,
+            true,
             format_args!("not inspected: {reason}"),
         )
     };
@@ -212,7 +213,7 @@ unsafe fn finish(r: *const ngx_http_request_t) -> Result<(), &'static str> {
     if let Err(reason) = &body {
         let text = format_args!("the body is not inspected: {reason}");
         // SAFETY: the log of a live request.
-        unsafe { write(log_of(request), NGX_LOG_ERR, text) };
+        unsafe { write(log_of(request), NGX_LOG_ERR, true, text) };
     }
     inspection.phase_2(request, &body);
     Ok(())
@@ -250,8 +251,11 @@ impl Inspection {
                 continue;
             }
             let line = Line { event, rules, uri };
+            let keep = matches!(event, Event::Flag { .. });
             // SAFETY: the log of a live request.
-            unsafe { write(log_of(request), NGX_LOG_WARN, format_args!("{line}")) };
+            unsafe {
+                write(log_of(request), NGX_LOG_WARN, keep, format_args!("{line}"));
+            }
         }
         self.logged = events.len();
     }
@@ -321,16 +325,17 @@ fn log_of(request: &ngx_http_request_t) -> *mut ngx_log_t {
     unsafe { (*request.connection).log }
 }
 
-/// Writes a line to the error log, within the limit of lines per second. Not inlined: the
+/// Writes a line to the error log, within the limit of lines per second; `keep` for one about
+/// something that was not inspected, see [`limit::admit`]. Not inlined: the
 /// macro puts a buffer of 2 KiB on the stack of its function.
 ///
 /// # Safety
 ///
 /// `log` is live.
 #[inline(never)]
-unsafe fn write(log: *mut ngx_log_t, level: ngx_uint_t, text: fmt::Arguments<'_>) {
+unsafe fn write(log: *mut ngx_log_t, level: ngx_uint_t, keep: bool, text: fmt::Arguments<'_>) {
     // SAFETY: the log is live, says the caller.
-    if unsafe { limit::admit(log, level) } {
+    if unsafe { limit::admit(log, level, keep) } {
         ngx_log_error!(level, log, "waf: {text}");
     }
 }

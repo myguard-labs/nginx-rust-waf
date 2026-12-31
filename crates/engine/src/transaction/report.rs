@@ -79,6 +79,9 @@ flags! {
     UrlEncoded = "waf_urlencoded_error",
     Fragment = "waf_fragment",
     DuplicateContentType = "waf_duplicate_content_type",
+    /// The request has a body, and no body processor was chosen: its arguments are not
+    /// parsed.
+    UnknownContentType = "waf_unknown_content_type",
     JsonDuplicateKey = "waf_json_duplicate_key",
     JsonNul = "waf_json_nul",
     JsonInvalidText = "waf_json_invalid_text",

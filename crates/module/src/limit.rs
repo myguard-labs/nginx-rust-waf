@@ -19,12 +19,12 @@ thread_local! {
 }
 
 /// Whether to write a line of this level to this log. Writes the count of the dropped lines
-/// first, when it is time for that.
+/// first, when it is time for that. `keep`: see [`Rate::line`].
 ///
 /// # Safety
 ///
 /// `log` is live.
-pub unsafe fn admit(log: *mut ngx_log_t, level: ngx_uint_t) -> bool {
+pub unsafe fn admit(log: *mut ngx_log_t, level: ngx_uint_t, keep: bool) -> bool {
     // SAFETY: the log is live, says the caller. nginx would not write such a line, so it
     // does not count.
     if level > unsafe { (*log).log_level } {
@@ -32,7 +32,7 @@ pub unsafe fn admit(log: *mut ngx_log_t, level: ngx_uint_t) -> bool {
     }
     let mut rate = RATE.get();
     // SAFETY: nginx has its time before it starts a worker.
-    let turn = rate.line(unsafe { waf_seconds() });
+    let turn = rate.line(unsafe { waf_seconds() }, keep);
     RATE.set(rate);
     if turn.dropped > 0 {
         // SAFETY: the log is live.
