@@ -1,0 +1,101 @@
+# nginx-rust-waf technical guide
+
+[![CI][ci-badge]][ci-workflow] [![CodeQL][codeql-badge]][codeql-workflow]
+
+The module currently registers with nginx and leaves request handling entirely
+up to nginx. The first lab demonstrates that the two binaries agree at the
+loader boundary. If your practical report says it caught an attack, I want to
+see the handler. Bring a chair. We may be here some time.
+
+## The two crates
+
+| Crate | Present responsibility |
+| --- | --- |
+| [`waf-engine`](../crates/engine/src/lib.rs) | Empty Rust library for the future rule engine. It forbids unsafe code and has no dependencies. |
+| [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
+
+`ci/run.sh engine-deps` checks the engine's normal, build, and development
+dependency trees for nginx crates. It runs the same check against `waf-module`
+and expects a rejection. A detector that cannot catch the specimen on the next
+bench gets detention.
+
+## What nginx loads
+
+1. `ci/run.sh nginx` checks the tarball against the nginx pin in
+   [`.github/versions.env`](../.github/versions.env), then builds nginx with
+   `--with-compat` under `.build/`. The build stages point the Rust bindings at
+   the resulting `objs/` directory through `NGINX_BUILD_DIR`.
+2. `ci/run.sh build` uses the lockfile and
+   [pinned Rust toolchain](../rust-toolchain.toml) to build the release shared
+   library at `target/release/libngx_http_waf_module.so`.
+3. nginx loads the `.so` via `load_module` in the main configuration context.
+   The module exposes an HTTP module descriptor and the tables nginx looks up
+   when loading it. nginx writes its assigned index into the descriptor. The
+   HTTP context table has no callbacks and the descriptor registers no
+   directives. Requests therefore encounter no WAF handler.
+
+`--with-compat` is part of the test build. Use the same nginx version and
+compatible build options for the module and its host. The
+[module manifest](../crates/module/Cargo.toml) pins the bindings. The
+[workspace manifest](../Cargo.toml) sets the release panic strategy to unwind.
+Any future Rust callbacks will need an explicit panic boundary before returning
+control to nginx.
+
+## Reproduce the loader check
+
+After `ci/install-tools.sh build`, run this from the repository root.
+
+```sh
+ci/run.sh nginx build symbols load
+```
+
+The [symbol check](../ci/tools/check-symbols.sh) requires exactly four defined
+exports in the dynamic symbol table. They are `ngx_http_waf_module`,
+`ngx_module_names`, `ngx_module_order`, and `ngx_modules`.
+
+The [load test](../ci/load-test.sh) runs `nginx -t`, starts one worker in a
+throwaway prefix, and makes a request over a Unix socket. It checks for the
+expected `served` response body and finds the module in the worker's memory
+maps. It shuts nginx down and checks for alert, critical, and emergency log
+entries. Finally it expects nginx to reject each deliberately invalid module
+for the specific loader error. A passing run establishes that nginx loads the
+module and can serve a request with it mapped. That is the full credit available
+on today's practical.
+
+## What CI checks
+
+- **Build and test** checks the engine dependency boundary and its negative
+  control, runs the engine test command and Clippy, builds the pinned nginx and
+  release module, then checks the exports and loader behaviour.
+- **Linters** check Rust formatting, shell scripts, YAML, workflows and spelling,
+  scan for secrets, and run a self-test with planted faults.
+- **Dependency scanning** runs `cargo-deny` on the locked workspace against
+  [`deny.toml`](../deny.toml).
+- **CodeQL** analyses Rust and GitHub Actions. A push to `master` also runs
+  CodeQL to establish the default-branch baseline.
+
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and manual
+dispatch. The `gate` job requires success from all four jobs. Run `ci/run.sh`
+with no arguments for the local stages after installing `build lint deny` with
+`ci/install-tools.sh`. GitHub runs CodeQL separately from those local stages.
+
+## The detection-only prototype
+
+The planned engine will compile SecLang configuration and evaluate incoming
+requests. The nginx wrapper will supply request headers and bodies to it. The
+prototype covers request phases 1 and 2, logs what rules match, and leaves each
+request flowing. Response inspection is later work.
+
+The prototype will compare request-side CRS results with libmodsecurity and
+account for each skipped case. The planned fail-open behaviour skips a whole
+rule chain when it contains an unsupported item and logs the reason. A runtime
+engine error will be logged and the request will continue. Compatibility and
+performance still need regression data and matched benchmarks. Any blocking
+mode comes after an audit. That is how you earn the remaining marks.
+
+[Back to the README](../README.md)
+
+[ci-badge]: https://github.com/myguard-labs/nginx-rust-waf/actions/workflows/ci.yml/badge.svg?event=pull_request
+[ci-workflow]: https://github.com/myguard-labs/nginx-rust-waf/actions/workflows/ci.yml
+[codeql-badge]: https://github.com/myguard-labs/nginx-rust-waf/actions/workflows/codeql.yml/badge.svg?branch=master
+[codeql-workflow]: https://github.com/myguard-labs/nginx-rust-waf/actions/workflows/codeql.yml
