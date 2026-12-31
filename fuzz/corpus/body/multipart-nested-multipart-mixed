@@ -1,0 +1,11 @@
+m--=XyZ
+--XyZ
+Content-Disposition: form-data; name="a"
+Content-Type: multipart/mixed; boundary=in
+
+--in
+Content-Disposition: file; filename="z"
+
+q
+--in--
+--XyZ--
