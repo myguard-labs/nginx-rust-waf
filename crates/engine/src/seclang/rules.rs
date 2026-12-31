@@ -66,8 +66,9 @@ pub struct Operator {
     pub argument: Id<Str>,
     /// The same argument in parts, when it has macros that this operator expands.
     pub macros: Option<Id<Text>>,
-    /// Index in `RuleSet::data`, for an operator that reads a file.
-    pub data: Option<u32>,
+    /// Indexes in `RuleSet::data`, as a list in `RuleSet::indexes`, for an operator that
+    /// reads files. One per file name in the argument, in its order.
+    pub data: Option<Id<IndexList>>,
 }
 
 /// What a file for `@pmFromFile` had in it. Nothing was interpreted.

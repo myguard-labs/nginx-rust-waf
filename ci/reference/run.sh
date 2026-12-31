@@ -6,7 +6,9 @@
 # the transformation and operator vectors (reference.cc, cases.py), the request
 # body vectors in vectors/body/ (body.cc, body_cases.py) and the rule evaluation
 # vectors in vectors/transaction/ (reference.cc, transaction_cases.py) and the
-# ones with the pinned CRS in vectors/transaction-crs/ (transaction_crs.py).
+# ones with the pinned CRS in vectors/transaction-crs/ (transaction_crs.py) and
+# vectors/body-crs/ (body_crs.py), and the specification cases in
+# vectors/spec-profiles/ (spec_profiles.py).
 #
 #   ci/reference/run.sh             regenerate, fail when the committed files differ
 #   ci/reference/run.sh update      regenerate and replace the committed files
@@ -139,6 +141,9 @@ generate() {
     generate_body "$out/body"
     python3 -I "$SRC/transaction_cases.py" "$WORK/reference" "$out/transaction"
     python3 -I "$SRC/transaction_crs.py" "$WORK/reference" "$WORK/crs" "$out/transaction-crs"
+    python3 -I "$SRC/body_crs.py" "$WORK/reference" "$WORK/crs" \
+        "$WORK/src/modsecurity.conf-recommended" "$out/body-crs"
+    python3 -I "$SRC/spec_profiles.py" "$WORK/reference" "$out/spec-profiles"
 }
 
 # Writes the request body vectors to $1.
@@ -268,6 +273,12 @@ run_check() {
         echo "error: a changed CRS id was not noticed" >&2
         return 1
     fi
+    cp "$VECTORS/transaction-crs/crs.tv" "$WORK/changed/transaction-crs/crs.tv"
+    sed -i '0,/^ids [0-9]/s/^ids [0-9]*/ids 9/' "$WORK/changed/body-crs/crs.tv"
+    if same_vectors "$WORK/changed" "$WORK/vectors" >/dev/null; then
+        echo "error: a changed body CRS id was not noticed" >&2
+        return 1
+    fi
     echo "vectors match libmodsecurity $VERSION"
 }
 
@@ -288,6 +299,10 @@ run_update() {
     cp "$WORK"/vectors/transaction/*.tv "$VECTORS/transaction/"
     mkdir -p "$VECTORS/transaction-crs"
     cp "$WORK"/vectors/transaction-crs/*.tv "$VECTORS/transaction-crs/"
+    mkdir -p "$VECTORS/body-crs"
+    cp "$WORK"/vectors/body-crs/*.tv "$VECTORS/body-crs/"
+    mkdir -p "$VECTORS/spec-profiles"
+    cp "$WORK"/vectors/spec-profiles/*.tv "$VECTORS/spec-profiles/"
 }
 
 run_seclang() {

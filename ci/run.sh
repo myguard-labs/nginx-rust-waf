@@ -10,7 +10,8 @@
 # Stages: fmt, lint, selftest, deny, engine-deps, unit, bench-build, fuzz-replay,
 # selftest-fuzz, cross-engine, nginx, nginx-werror, clippy, build, symbols, load,
 # module-test. Not run without their name: fuzz, unit-i686, coverage, regression, nginx-pin.
-# regression runs the CRS regression cases against libmodsecurity (ci/regression).
+# regression runs the CRS regression cases against libmodsecurity and against our engine
+# (ci/regression).
 # unit, unit-i686, coverage and module-test fetch the pinned CRS and set WAF_CRS_DIR to it.
 # WAF_CC=clang builds nginx and the module with that compiler, in directories of their own.
 # cross-engine compiles the engine for Windows and FreeBSD (install-tools.sh cross).
@@ -157,10 +158,17 @@ stage_bench_build() {
     cargo bench --locked --package "$ENGINE" --no-run
 }
 
-# The runner's own checks first, then the CRS cases.
+# The runner's own checks first, then the CRS cases: libmodsecurity, then our engine.
 stage_regression() {
-    ./ci/regression/run.sh selftest
+    cargo build --locked --release --package "$ENGINE" --example request
+    local engine
+    # The runner splits it with shlex, which does not know all that printf %q writes.
+    engine="$(python3 -I -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' \
+        "$CARGO_TARGET_DIR/release/examples/request")"
+    SELFTEST_ENGINE="$engine" ./ci/regression/run.sh selftest
     ./ci/regression/run.sh
+    REGRESSION_ENGINE="$engine" EXPECTED=ci/regression/expected-waf-engine.txt \
+        ./ci/regression/run.sh
 }
 
 # A report, never a gate on a percentage.

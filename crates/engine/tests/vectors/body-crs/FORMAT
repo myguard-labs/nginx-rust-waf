@@ -1,0 +1,31 @@
+Copyright (C) 2026 Thijs Eilander
+SPDX-License-Identifier: BSD-2-Clause
+
+What libmodsecurity 3.0.19 reports for requests of every body type with the
+base rules of its recommended configuration and the pinned OWASP CRS. crs.tv is
+written by ci/reference/run.sh update; do not edit it by hand. The cases are in
+ci/reference/body_crs.py.
+
+The reference loads rules 200000 to 200004 and 200007 from the recommended
+configuration in its own release, with its settings for the limits. The engine
+loads conf/waf-base.conf in their place. Then, for both:
+
+    Include crs-setup.conf.example
+    SecAction "id:900000,phase:1,pass,nolog,setvar:tx.blocking_paranoia_level=N"
+    Include rules/*.conf
+
+The format is that of ../transaction-crs/FORMAT, with these differences:
+
+    kind KIND               "ordinary", "attack", "error", "encoded" or "limit"
+    body TEXT               a part of the body, in order with "repeat"; "\r",
+                            "\n", "\\" and "\xHH" stand for one byte
+    repeat N TEXT           TEXT, N times
+    expect ID               the start of an id that must be reported at level 1
+                            (920240, which CRS has at paranoia level 2: at 2)
+
+The scores are the blocking and the detection total. A "limit" case has level 1
+only. CRS scores are compared, no message or log data.
+
+One difference is known and written in the test: for a form over the argument
+limit 3.0.19 does not set REQBODY_ERROR (no 200002), the engine does, as
+../body/known-differences records for the parser.

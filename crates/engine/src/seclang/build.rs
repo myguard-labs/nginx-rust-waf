@@ -16,8 +16,8 @@ use super::loader::Loader;
 use super::pool::{Id, Interner, index32};
 use super::read::{Files, Place, Statement};
 use super::rules::{
-    Assign, BodyProcessor, Chain, Ctl, Data, Disruptive, Effect, Key, Meta, Number, Operator, Part,
-    Selector, Severity, Str, TagList, Target, Text, TxName,
+    Assign, BodyProcessor, Chain, Ctl, Data, Disruptive, Effect, IndexList, Key, Meta, Number,
+    Operator, Part, Selector, Severity, Str, TagList, Target, Text, TxName,
 };
 use super::support::{Action, CtlName, Name, Op, Support, Transform, Var};
 use super::target::{
@@ -199,6 +199,8 @@ pub(crate) struct Builder<'f, 'l> {
     operator_index: HashMap<Operator, u32>,
     pub data: Vec<Data>,
     data_index: HashMap<String, u32>,
+    /// Lists of numbers: the data files of an operator here, rules and links later.
+    pub(crate) indexes: Interner<IndexList, u32>,
 
     pub targets: Vec<Target>,
     pub exclusions: Vec<Target>,
@@ -244,6 +246,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             operator_index: HashMap::new(),
             data: Vec::new(),
             data_index: HashMap::new(),
+            indexes: Interner::new(),
             targets: Vec::new(),
             exclusions: Vec::new(),
             effects: Vec::new(),
@@ -801,7 +804,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
                 .unwrap_or_else(|| self.strings.intern(draft.argument)),
             macros: draft.macros,
             data: if draft.op.reads_file() {
-                Some(self.add_data(place, draft.argument)?)
+                Some(self.add_data_list(place, draft.op, draft.argument)?)
             } else {
                 None
             },
@@ -814,11 +817,32 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
         Ok(index)
     }
 
-    fn add_data(&mut self, place: Place, argument: &[u8]) -> Result<u32, Error> {
-        let files = self.files;
+    /// As libmodsecurity: the argument of `@pmFromFile` names files with blanks between
+    /// them, the argument of `@ipMatchFromFile` is one name.
+    fn add_data_list(
+        &mut self,
+        place: Place,
+        op: Op,
+        argument: &[u8],
+    ) -> Result<Id<IndexList>, Error> {
         let name = std::str::from_utf8(argument)
-            .map_err(|_| files.error(place, "the file name is not valid UTF-8"))?
+            .map_err(|_| self.files.error(place, "the file name is not valid UTF-8"))?
             .trim();
+        let mut list = Vec::new();
+        if op == Op::PmFromFile {
+            for name in name.split(' ').filter(|name| !name.is_empty()) {
+                list.push(self.add_data(place, name)?);
+            }
+        }
+        // Without a name the loader is asked for "", which it cannot read.
+        if list.is_empty() {
+            list.push(self.add_data(place, name)?);
+        }
+        Ok(self.indexes.intern(&list))
+    }
+
+    fn add_data(&mut self, place: Place, name: &str) -> Result<u32, Error> {
+        let files = self.files;
         let missing = |reason| files.error(place, format!("cannot read {name}: {reason}"));
         let source = self
             .loader
@@ -1317,10 +1341,11 @@ fn disruptive(action: Action) -> Option<Disruptive> {
     })
 }
 
+/// The processors that libmodsecurity has a `ctl` for. It has none for `MULTIPART`, which
+/// only the `Content-Type` of a request chooses.
 fn body_processor(name: &[u8]) -> Option<BodyProcessor> {
     [
         ("URLENCODED", BodyProcessor::UrlEncoded),
-        ("MULTIPART", BodyProcessor::Multipart),
         ("XML", BodyProcessor::Xml),
         ("JSON", BodyProcessor::Json),
     ]
