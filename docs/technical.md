@@ -11,13 +11,19 @@ see the handler. Bring a chair. We may be here some time.
 
 | Crate | Present responsibility |
 | --- | --- |
-| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine. So far it parses and loads SecLang rules and has the transformations of the CRS (`t:`) and parsers for form and multipart request bodies; nothing is inspected yet. It forbids unsafe code and has no nginx dependency. |
+| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine. So far it parses and loads SecLang rules and has the transformations of the CRS (`t:`) and parsers for form, JSON and multipart request bodies; nothing is inspected yet. It forbids unsafe code and has no nginx dependency. |
 | [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
 
 `ci/run.sh engine-deps` checks the engine's normal, build, and development
 dependency trees for nginx crates. It runs the same check against `waf-module`
 and expects a rejection. A detector that cannot catch the specimen on the next
 bench gets detention.
+
+The JSON parser names every string, number, `true`, `false` and `null` after its
+path (`json.a.array_0.b`). The names and values it builds are limited to 1 MiB
+and nesting to 512; duplicate keys, an escaped NUL and text that is not Unicode
+set a flag. Known gap, as in libmodsecurity 3.0.19: an empty object or array
+gives no argument, so its key is not inspected.
 
 ## What nginx loads
 

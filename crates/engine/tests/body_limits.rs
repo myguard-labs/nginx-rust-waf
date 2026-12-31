@@ -64,7 +64,6 @@ fn form_split() {
 }
 
 #[test]
-#[ignore = "json parser not implemented"]
 fn json_split() {
     split_type("json", adapters::json);
 }
@@ -164,7 +163,6 @@ fn form_scaling() {
 }
 
 #[test]
-#[ignore = "json parser not implemented"]
 fn json_scaling() {
     let ct = "application/json";
     let run = |shape, body: &dyn Fn(usize) -> Vec<u8>| scale(adapters::json, ct, shape, body);

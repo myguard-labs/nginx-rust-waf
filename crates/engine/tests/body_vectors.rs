@@ -29,7 +29,6 @@ fn form_vectors() {
 }
 
 #[test]
-#[ignore = "json parser not implemented"]
 fn json_vectors() {
     run("json", adapters::json);
 }
@@ -90,7 +89,7 @@ fn every_vector_is_read() {
 #[test]
 fn every_known_difference_names_a_case() {
     let known = known_list();
-    assert_eq!(known.len(), 10);
+    assert_eq!(known.len(), 21);
     for entry in known {
         let kind = entry.file.strip_suffix(".tv").expect("a .tv file");
         assert!(
