@@ -13,6 +13,26 @@ against an engine and compares every result with a committed expectation.
 `crates/engine/examples/request.rs`, against `expected-waf-engine.txt`. There
 the text after `#` on a `fail` line says why the engine differs from libmodsecurity.
 
+## What is refused
+
+`ci/run.sh regression` also runs `run.sh decisions` (`decisions.py`): our engine
+and libmodsecurity, each with the line command `decision`, on every request-side
+case of the CRS regression tests and on the ordinary requests of the
+`transaction-crs` vectors, with `SecRuleEngine On`. The settings are the profiles
+in `decisions.py`: paranoia level 1 and 4, early blocking, other thresholds of
+`tx.inbound_anomaly_score_threshold`, and the SQL injection rules removed.
+Compared is what phase 1 or 2 refuses: phase, status, rule and redirect address.
+The expected result of the case is not used.
+
+`expected-decisions.txt` holds how often libmodsecurity gives each answer, every
+case that nginx never passes to an engine (`skip`), every case where the two
+engines differ (`differ`, with the reason after `#`) and the ordinary requests
+that the CRS itself refuses above paranoia level 1 (`ordinary`). At level 1 a
+refused ordinary request fails the run and cannot be written into the file.
+
+    REGRESSION_ENGINE=target/release/examples/request ci/regression/run.sh decisions
+    ... ci/regression/run.sh decisions update
+
 ## Engine contract
 
 The engine is a command. The runner appends one argument, the rules file.

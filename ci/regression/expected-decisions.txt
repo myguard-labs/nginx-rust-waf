@@ -1,0 +1,41 @@
+# Written by ci/regression/run.sh decisions update; the text after two spaces
+# and # explains a line and is kept. counts: how often libmodsecurity 3.0.19
+# gives each PHASE:STATUS:RULE, "-" for none. ordinary: an ordinary request
+# that it refuses (only above paranoia level 1). differ: our other answer.
+skip 920100-13 request line without an HTTP/ version: not expressible
+skip 920160-1 Content-Length that nginx refuses with 400
+skip 920160-2 Content-Length that nginx refuses with 400
+skip 920160-3 Content-Length that nginx refuses with 400
+skip 920160-5 Content-Length that nginx refuses with 400
+skip 920181-1 Content-Length that nginx refuses with 400
+skip 920430-10 request line without an HTTP/ version: not expressible
+skip 920430-5 request line without an HTTP/ version: not expressible
+skip 920430-6 request line without an HTTP/ version: not expressible
+skip 920430-7 request line without an HTTP/ version: not expressible
+skip 921140-1 raw request that is not a plain HTTP/1 request
+counts pl1 -=2255 2:403:949110=3116
+counts pl1-early -=2255 1:403:949111=354 2:403:949110=2762
+counts pl1-threshold10 -=3975 2:403:949110=1396
+counts pl1-early-threshold10 -=3975 1:403:949111=33 2:403:949110=1363
+counts pl1-exclusion -=2660 2:403:949110=2711
+counts pl4 -=427 2:403:949110=4944
+ordinary pl4 ordinary-2 2:403:949110:!
+ordinary pl4 ordinary-4 2:403:949110:!
+ordinary pl4 ordinary-5 2:403:949110:!
+ordinary pl4 ordinary-7 2:403:949110:!
+ordinary pl4 ordinary-9 2:403:949110:!
+counts pl4-early -=427 1:403:949111=652 2:403:949110=4292
+ordinary pl4-early ordinary-2 2:403:949110:!
+ordinary pl4-early ordinary-4 2:403:949110:!
+ordinary pl4-early ordinary-5 2:403:949110:!
+ordinary pl4-early ordinary-7 2:403:949110:!
+ordinary pl4-early ordinary-9 2:403:949110:!
+counts pl4-threshold20 -=3047 2:403:949110=2324
+ordinary pl4-threshold20 ordinary-5 2:403:949110:!
+ordinary pl4-threshold20 ordinary-7 2:403:949110:!
+counts pl4-exclusion -=514 2:403:949110=4857
+ordinary pl4-exclusion ordinary-2 2:403:949110:!
+ordinary pl4-exclusion ordinary-4 2:403:949110:!
+ordinary pl4-exclusion ordinary-5 2:403:949110:!
+ordinary pl4-exclusion ordinary-7 2:403:949110:!
+ordinary pl4-exclusion ordinary-9 2:403:949110:!

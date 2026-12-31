@@ -8,6 +8,9 @@
 //! each field hex or "-" (empty). VERSION is without "HTTP/". For each request one line:
 //! "ids=... scores=...", and " `left_out=`..." when a limit left something out. What the
 //! loader left out goes to stderr at the start. The limits are the defaults of the engine.
+//!
+//! `decision RULES`: the same lines, and between ids and scores " decision=" with "-" or
+//! "PHASE:STATUS:RULE:URL" of the rule that refuses, URL "!" or the redirect address in hex.
 
 use std::fmt::Write as _;
 use std::fs::File;
@@ -19,7 +22,7 @@ use std::sync::Arc;
 use waf_engine::program::Program;
 use waf_engine::request::Head;
 use waf_engine::seclang::{Limits as LoadLimits, Loader, Source, Support, load, wildcard_match};
-use waf_engine::transaction::{Engine, Event, Flag, Limits, Transaction};
+use waf_engine::transaction::{Decision, Engine, Event, Flag, Limits, Transaction};
 
 const SCORES: [&str; 16] = [
     "anomaly_score",
@@ -140,8 +143,21 @@ fn decode(field: &[u8]) -> Result<Vec<u8>, String> {
         .ok_or_else(|| "bad hex field".to_owned())
 }
 
+fn show(phase: u8, decision: &Decision) -> String {
+    let url = decision.redirect.as_deref().map_or_else(
+        || "!".to_owned(),
+        |url| url.iter().map(|byte| format!("{byte:02x}")).collect(),
+    );
+    format!("{phase}:{}:{}:{url}", decision.status, decision.id)
+}
+
 /// The answer to one request line.
-fn answer(engine: &Arc<Engine>, line: &[u8], number: u64) -> Result<String, String> {
+fn answer(
+    engine: &Arc<Engine>,
+    line: &[u8],
+    number: u64,
+    with_decision: bool,
+) -> Result<String, String> {
     let fields = line
         .split(u8::is_ascii_whitespace)
         .filter(|field| !field.is_empty())
@@ -167,8 +183,9 @@ fn answer(engine: &Arc<Engine>, line: &[u8], number: u64) -> Result<String, Stri
         .iter()
         .map(|[name, value]| (name.as_slice(), value.as_slice()));
     let mut transaction = Transaction::new(engine.clone(), &head, headers);
-    transaction.request_headers();
-    transaction.request_body(body);
+    let first = transaction.request_headers().map(|d| show(1, d));
+    let second = transaction.request_body(body).map(|d| show(2, d));
+    let decided = first.or(second);
 
     let mut ids: Vec<u64> = Vec::new();
     for event in transaction.events() {
@@ -183,6 +200,10 @@ fn answer(engine: &Arc<Engine>, line: &[u8], number: u64) -> Result<String, Stri
     let mut out = String::from("ids=");
     out += if ids.is_empty() { "-" } else { "" };
     out += &ids.join(",");
+    if with_decision {
+        out += " decision=";
+        out += decided.as_deref().unwrap_or("-");
+    }
     out += " scores=";
     let start = out.len();
     for name in SCORES {
@@ -205,7 +226,7 @@ fn answer(engine: &Arc<Engine>, line: &[u8], number: u64) -> Result<String, Stri
     Ok(out)
 }
 
-fn run(rules: &str) -> Result<(), String> {
+fn run(rules: &str, with_decision: bool) -> Result<(), String> {
     let engine = engine(rules)?;
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
@@ -222,7 +243,7 @@ fn run(rules: &str) -> Result<(), String> {
         if line.trim_ascii().is_empty() || line.starts_with(b"#") {
             continue;
         }
-        let out = answer(&engine, &line, number)?;
+        let out = answer(&engine, &line, number, with_decision)?;
         writeln!(output, "{out}")
             .and_then(|()| output.flush())
             .map_err(|e| e.to_string())?;
@@ -231,12 +252,16 @@ fn run(rules: &str) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    let mut arguments = std::env::args().skip(1);
-    let (Some(rules), None) = (arguments.next(), arguments.next()) else {
-        eprintln!("usage: request RULES");
-        return ExitCode::from(2);
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let (rules, with_decision) = match arguments.as_slice() {
+        [rules] => (rules, false),
+        [mode, rules] if mode == "decision" => (rules, true),
+        _ => {
+            eprintln!("usage: request [decision] RULES");
+            return ExitCode::from(2);
+        }
     };
-    match run(&rules) {
+    match run(rules, with_decision) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
