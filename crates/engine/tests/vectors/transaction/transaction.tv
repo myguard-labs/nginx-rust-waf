@@ -3184,3 +3184,401 @@ header Content-Type text/plain
 header x-a 1
 body a=1
 ids 1 2
+case content types: form then multipart, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+header Content-Type multipart/form-data; boundary=A
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 1 3 6 7
+case content types: form then multipart, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+header Content-Type multipart/form-data; boundary=A
+body q=two&p=one
+ids 1 5
+case content types: multipart then form, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type application/x-www-form-urlencoded
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 2 7
+case content types: multipart then form, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type application/x-www-form-urlencoded
+body q=two&p=one
+ids 2 3 4 7
+case content types: two boundaries, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type multipart/form-data; boundary=B
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 1 4 6 7
+case content types: two boundaries, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type multipart/form-data; boundary=B
+body q=two&p=one
+ids 1 5
+case content types: two boundaries, other order, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+header Content-Type multipart/form-data; boundary=A
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 1 3 6 7
+case content types: two boundaries, other order, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+header Content-Type multipart/form-data; boundary=A
+body q=two&p=one
+ids 1 5
+case content types: multipart then an unknown type, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type text/plain
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 1 5 6
+case content types: multipart then an unknown type, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type text/plain
+body q=two&p=one
+ids 1 5 6
+case content types: unknown type then multipart, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type text/plain
+header Content-Type multipart/form-data; boundary=A
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 1 3 6 7
+case content types: unknown type then multipart, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type text/plain
+header Content-Type multipart/form-data; boundary=A
+body q=two&p=one
+ids 1 5
+case content types: form then an unknown type, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+header Content-Type text/plain
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 2 7
+case content types: form then an unknown type, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+header Content-Type text/plain
+body q=two&p=one
+ids 2 3 4 7
+case content types: unknown type then form, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type text/plain
+header Content-Type application/x-www-form-urlencoded
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 2 7
+case content types: unknown type then form, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type text/plain
+header Content-Type application/x-www-form-urlencoded
+body q=two&p=one
+ids 2 3 4 7
+case content types: the same multipart twice, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type multipart/form-data; boundary=A
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 1 3 6 7
+case content types: the same multipart twice, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type multipart/form-data; boundary=A
+body q=two&p=one
+ids 1 5
+case content types: the same form twice, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+header Content-Type application/x-www-form-urlencoded
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 2 7
+case content types: the same form twice, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+header Content-Type application/x-www-form-urlencoded
+body q=two&p=one
+ids 2 3 4 7
+case content types: three, the last counts, multipart body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type multipart/form-data; boundary=A
+header Content-Type multipart/form-data; boundary=B
+body-crlf --A\r\nContent-Disposition: form-data; name="p"\r\n\r\none\r\n--A--\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\ntwo\r\n--B--\r\n
+ids 1 4 6 7
+case content types: three, the last counts, form body
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:1,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:2,phase:2,pass,log"
+rule SecRule ARGS_POST:p "@streq one" "id:3,phase:2,pass,log"
+rule SecRule ARGS_POST:q "@streq two" "id:4,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:5,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 1" "id:6,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@rx ." "id:7,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=A
+header Content-Type multipart/form-data; boundary=A
+header Content-Type multipart/form-data; boundary=B
+body q=two&p=one
+ids 1 5
+case id range: update 1-2 excludes, rules 1,2,3
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRuleUpdateTargetById 1-2 "!ARGS:a"
+request GET /?a=x 1.1
+ids 2 3
+case id range: update 1-2 adds a variable, rules 1,2,3
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRuleUpdateTargetById 1-2 "REQUEST_HEADERS:h"
+request GET / 1.1
+header h x
+ids 1
+case id range: ctl 1-2 removes, rules 1,2,3
+rule SecAction "id:9,phase:1,pass,log,ctl:ruleRemoveTargetById=1-2;ARGS:a,msg:'a'"
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+request GET /?a=x 1.1
+ids 9 2 3
+case id range: update 2-3 excludes, rules 1,2,3
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRuleUpdateTargetById 2-3 "!ARGS:a"
+request GET /?a=x 1.1
+ids 1 3
+case id range: update 2-3 adds a variable, rules 1,2,3
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRuleUpdateTargetById 2-3 "REQUEST_HEADERS:h"
+request GET / 1.1
+header h x
+ids 2
+case id range: ctl 2-3 removes, rules 1,2,3
+rule SecAction "id:9,phase:1,pass,log,ctl:ruleRemoveTargetById=2-3;ARGS:a,msg:'a'"
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+request GET /?a=x 1.1
+ids 9 1 3
+case id range: update 2-5 excludes, rules 1,2,3,5
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:5,phase:2,pass,log"
+rule SecRuleUpdateTargetById 2-5 "!ARGS:a"
+request GET /?a=x 1.1
+ids 1 3 5
+case id range: update 2-5 adds a variable, rules 1,2,3,5
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:5,phase:2,pass,log"
+rule SecRuleUpdateTargetById 2-5 "REQUEST_HEADERS:h"
+request GET / 1.1
+header h x
+ids 2
+case id range: ctl 2-5 removes, rules 1,2,3,5
+rule SecAction "id:9,phase:1,pass,log,ctl:ruleRemoveTargetById=2-5;ARGS:a,msg:'a'"
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:5,phase:2,pass,log"
+request GET /?a=x 1.1
+ids 9 1 3 5
+case id range: update 1-2 excludes, rules 2,3
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRuleUpdateTargetById 1-2 "!ARGS:a"
+request GET /?a=x 1.1
+ids 2 3
+case id range: update 1-2 adds a variable, rules 2,3
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRuleUpdateTargetById 1-2 "REQUEST_HEADERS:h"
+request GET / 1.1
+header h x
+ids
+case id range: ctl 1-2 removes, rules 2,3
+rule SecAction "id:9,phase:1,pass,log,ctl:ruleRemoveTargetById=1-2;ARGS:a,msg:'a'"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+request GET /?a=x 1.1
+ids 9 2 3
+case id range: update 2-2 excludes, rules 1,2,3
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRuleUpdateTargetById 2-2 "!ARGS:a"
+request GET /?a=x 1.1
+ids 1 3
+case id range: update 2-2 adds a variable, rules 1,2,3
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+rule SecRuleUpdateTargetById 2-2 "REQUEST_HEADERS:h"
+request GET / 1.1
+header h x
+ids 2
+case id range: ctl 2-2 removes, rules 1,2,3
+rule SecAction "id:9,phase:1,pass,log,ctl:ruleRemoveTargetById=2-2;ARGS:a,msg:'a'"
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log"
+request GET /?a=x 1.1
+ids 9 1 3

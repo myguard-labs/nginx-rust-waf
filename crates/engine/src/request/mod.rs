@@ -6,6 +6,10 @@
 //! once; [`Request::view`] gives the values of a variable. The variables that rules change
 //! (TX, `MATCHED_VAR`, `REQBODY_PROCESSOR`) and those about the body itself are not here.
 //!
+//! Of several `Content-Type` headers the last known one selects the body type, and the
+//! last one gives the multipart boundary, as in 3.0.19. A second header sets
+//! [`Flag::DuplicateContentType`].
+//!
 //! Values keep the order in which they came. Names that repeat or differ only in case all
 //! stay. What is left out because of [`Limits`] sets a [`Flag`].
 //!
@@ -93,16 +97,20 @@ pub enum Flag {
     /// The target has a `#`: what comes after it is only in `REQUEST_LINE` and
     /// `REQUEST_URI_RAW`.
     Fragment,
+    /// There is more than one `Content-Type` header. [`Request::content_type`] tells which
+    /// one counts.
+    DuplicateContentType,
 }
 
 impl Flag {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::ArgumentsLimit,
         Self::CookiesLimit,
         Self::HeadersLimit,
         Self::BytesLimit,
         Self::UrlEncoded,
         Self::Fragment,
+        Self::DuplicateContentType,
     ];
 
     fn bit(self) -> u8 {
@@ -193,6 +201,7 @@ pub struct Request {
     /// Bytes in the names and values of all arguments.
     arguments_size: u64,
     arguments_limit: usize,
+    content_type: Span,
     processor: Option<Processor>,
     flags: u8,
 }
@@ -248,6 +257,7 @@ impl Request {
             query_end: SLOTS,
             arguments_size: 0,
             arguments_limit: limits.arguments.min(MAX_ITEMS),
+            content_type: Span::default(),
             processor: None,
             flags: 0,
         };
@@ -340,6 +350,8 @@ impl Request {
         names: &Names,
         limit: usize,
     ) {
+        // The last Content-Type, and where it is in the text when it was kept.
+        let mut content_type = None;
         for (at, (name, value)) in headers.into_iter().enumerate() {
             // Blanks around the value are not a part of it (RFC 9110, section 5.5).
             let blank = |b: &u8| matches!(b, b' ' | b'\t');
@@ -348,7 +360,12 @@ impl Request {
             let end = value.iter().rposition(|b| !blank(b)).map_or(0, |at| at + 1);
             let value = &value[..end];
             // Also when the header is left out, so that the body is still read.
-            if name.eq_ignore_ascii_case(b"content-type") {
+            let is_type = name.eq_ignore_ascii_case(b"content-type");
+            if is_type {
+                if content_type.is_some() {
+                    self.set(Flag::DuplicateContentType);
+                }
+                content_type = Some((value, None));
                 self.processor = Processor::from_content_type(value).or(self.processor);
             }
             if at >= limit {
@@ -359,11 +376,24 @@ impl Request {
                 self.set(Flag::BytesLimit);
                 continue;
             };
+            let kept = both.part(name.len()..name.len() + value.len());
+            if is_type {
+                content_type = Some((value, Some(kept)));
+            }
             self.entries.push(Entry {
                 key: names.get(name),
                 name: both.part(0..name.len()),
-                value: both.part(name.len()..name.len() + value.len()),
+                value: kept,
             });
+        }
+        match content_type {
+            Some((_, Some(kept))) => self.content_type = kept,
+            // Left out as a header, but it still decides how the body is read.
+            Some((value, None)) => match self.text.push(&[value]) {
+                Some(kept) => self.content_type = kept,
+                None => self.set(Flag::BytesLimit),
+            },
+            None => {}
         }
         self.headers_end = self.entries.len();
         self.cookies_end = self.headers_end;
@@ -461,6 +491,13 @@ impl Request {
     #[must_use]
     pub fn processor(&self) -> Option<Processor> {
         self.processor
+    }
+
+    /// The value of the last `Content-Type` header, empty without one. As in 3.0.19 it
+    /// gives the multipart boundary, also when an earlier header selected the body type.
+    #[must_use]
+    pub fn content_type(&self) -> &[u8] {
+        slice(&self.text.bytes, self.content_type)
     }
 
     #[must_use]

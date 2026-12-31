@@ -130,6 +130,7 @@ pub(crate) fn finish(mut builder: Builder<'_, '_>) -> Result<Loaded, Error> {
     let mut links = Vec::with_capacity(old.len());
     let mut effects = Vec::new();
     let mut unused = Vec::new();
+    let mut ranges = Vec::new();
     for (&index, draft) in old.iter().zip(drafts()) {
         let place = place(&draft.meta);
         let (targets, exclusions) = final_targets(&builder, draft, index, &updates);
@@ -160,6 +161,7 @@ pub(crate) fn finish(mut builder: Builder<'_, '_>) -> Result<Loaded, Error> {
                     Ctl::RemoveRules(indexes.intern(&found))
                 }
                 DraftEffect::RemoveTarget(which, target) => {
+                    let which = first_id(place, which, &mut ranges);
                     let found = links_by.find(which, &builder);
                     let spent = budget.spend(found.len());
                     spent.map_err(|reason| builder.files.error(place, reason))?;
@@ -185,6 +187,7 @@ pub(crate) fn finish(mut builder: Builder<'_, '_>) -> Result<Loaded, Error> {
     order.resolve_skips(&builder, &mut links);
 
     let meta = drafts().map(|draft| draft.meta).collect();
+    report_ranges(&mut builder, ranges);
     report_unused(&mut builder, unused);
     let files = builder.files.iter();
     let rules = RuleSet {
@@ -241,10 +244,12 @@ fn apply_changes(
     let rules_by = Lookup::new(numbered(heads.map(|l| &builder.links[l].meta)), builder);
 
     let mut unused = Vec::new();
+    let mut ranges = Vec::new();
     for &(place, change) in &builder.changes {
         let (which, found) = match change {
             Change::Remove(which) => (which, rules_by.find(which, builder)),
             Change::AddTarget(which, _) | Change::Exclude(which, _) => {
+                let which = first_id(place, which, &mut ranges);
                 (which, links_by.find(which, builder))
             }
         };
@@ -269,8 +274,30 @@ fn apply_changes(
     updates.targets.sort_by_key(|&(link, _)| link);
     updates.exclusions.sort_by_key(|&(link, _)| link);
 
+    report_ranges(builder, ranges);
     report_unused(builder, unused);
     Ok((removed, updates))
+}
+
+/// A target update or `ctl` target removal for an id range acts on the first id only:
+/// 3.0.19 reads no further than the number in front. The range is noted for the report.
+fn first_id<'f>(place: Place, which: Which<'f>, ranges: &mut Vec<(Place, u64, u64)>) -> Which<'f> {
+    match which {
+        Which::Ids(from, to) if from != to => {
+            ranges.push((place, from, to));
+            Which::Ids(from, from)
+        }
+        other => other,
+    }
+}
+
+fn report_ranges(builder: &mut Builder<'_, '_>, mut ranges: Vec<(Place, u64, u64)>) {
+    // An update of two variables gives two changes for the same range.
+    ranges.dedup();
+    for (place, from, to) in ranges {
+        let item = format!("{from}-{to}");
+        builder.skip(place, None, 0, Unsupported::IdRange, item);
+    }
 }
 
 /// Reports the removals and updates that took nothing.

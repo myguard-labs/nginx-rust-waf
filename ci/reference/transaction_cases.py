@@ -787,9 +787,63 @@ def forced_body_variable():
          body="a=1", ctype=text, headers=[("x-a", "1")])
 
 
+def content_types():
+    """Two Content-Type headers: which one selects the parser, and which one gives the
+    boundary."""
+    urlencoded = FORM[1]
+    boundary = "multipart/form-data; boundary="
+    a, b, other = boundary + "A", boundary + "B", "text/plain"
+    # One part under each boundary, so that the values show which one was read.
+    body = "".join(
+        f'--{end}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+        f"{value}\r\n--{end}--\r\n" for end, name, value in [("A", "p", "one"), ("B", "q", "two")])
+    rules = [rule(1, "REQBODY_PROCESSOR", "@streq MULTIPART"),
+             rule(2, "REQBODY_PROCESSOR", "@streq URLENCODED"),
+             rule(3, "ARGS_POST:p", "@streq one"),
+             rule(4, "ARGS_POST:q", "@streq two"),
+             rule(5, "REQBODY_ERROR", "@eq 1"),
+             rule(6, "MULTIPART_STRICT_ERROR", "@eq 1"),
+             rule(7, "ARGS_POST_NAMES", "@rx .")]
+    for name, types in [
+            ("form then multipart", [urlencoded, a]),
+            ("multipart then form", [a, urlencoded]),
+            ("two boundaries", [a, b]),
+            ("two boundaries, other order", [b, a]),
+            ("multipart then an unknown type", [a, other]),
+            ("unknown type then multipart", [other, a]),
+            ("form then an unknown type", [urlencoded, other]),
+            ("unknown type then form", [other, urlencoded]),
+            ("the same multipart twice", [a, a]),
+            ("the same form twice", [urlencoded, urlencoded]),
+            ("three, the last counts", [a, a, b])]:
+        headers = [("Content-Type", value) for value in types]
+        for label, sent in [("multipart body", body), ("form body", "q=two&p=one")]:
+            case(f"content types: {name}, {label}", rules, headers=headers, body=sent,
+                 ctype=None)
+
+
+def id_ranges():
+    """An id range in SecRuleUpdateTargetById and ctl:ruleRemoveTargetById."""
+    def four(*numbers):
+        return [rule(n, "ARGS", "@streq x") for n in numbers]
+
+    for span, numbers in [("1-2", (1, 2, 3)), ("2-3", (1, 2, 3)), ("2-5", (1, 2, 3, 5)),
+                          ("1-2", (2, 3)), ("2-2", (1, 2, 3))]:
+        present = ",".join(map(str, numbers))
+        case(f"id range: update {span} excludes, rules {present}",
+             four(*numbers) + [f'SecRuleUpdateTargetById {span} "!ARGS:a"'], uri="/?a=x")
+        case(f"id range: update {span} adds a variable, rules {present}",
+             four(*numbers) + [f'SecRuleUpdateTargetById {span} "REQUEST_HEADERS:h"'],
+             headers=[("h", "x")])
+        case(f"id range: ctl {span} removes, rules {present}",
+             [action(9, f"ctl:ruleRemoveTargetById={span};ARGS:a", phase=1), *four(*numbers)],
+             uri="/?a=x")
+
+
 for group in (chains, scores, captures, multi_match, negation, targets, skips,
               matched, tx, removals, counts, reported, bodies, matched_names,
-              xml_bodies, unicode_maps, engine_switch, forced_body_variable):
+              xml_bodies, unicode_maps, engine_switch, forced_body_variable,
+              content_types, id_ranges):
     group()
 
 

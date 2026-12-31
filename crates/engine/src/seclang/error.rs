@@ -86,6 +86,8 @@ pub enum Unsupported {
     InComment,
     /// An update or removal for a rule that does not exist.
     NoSuchRule,
+    /// An id range that updates the targets of its first id only, as in 3.0.19.
+    IdRange,
 }
 
 /// One thing that was not loaded. A skipped rule takes its whole chain with it.
@@ -128,6 +130,10 @@ impl fmt::Display for Skip {
                 "{item} is part of the comment above it, which ends in a backslash"
             ),
             Unsupported::NoSuchRule => write!(f, "{item} matches no rule"),
+            Unsupported::IdRange => write!(
+                f,
+                "id range {item} only changes the targets of its first id, as in 3.0.19"
+            ),
         }
     }
 }

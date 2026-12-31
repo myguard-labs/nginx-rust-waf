@@ -59,6 +59,7 @@ flags! {
     // Those below are not a limit. body::Flag and request::Flag describe them.
     UrlEncoded = "waf_urlencoded_error",
     Fragment = "waf_fragment",
+    DuplicateContentType = "waf_duplicate_content_type",
     JsonDuplicateKey = "waf_json_duplicate_key",
     JsonNul = "waf_json_nul",
     JsonInvalidText = "waf_json_invalid_text",
@@ -103,6 +104,7 @@ impl From<request::Flag> for Flag {
             F::BytesLimit => Self::BytesLimit,
             F::UrlEncoded => Self::UrlEncoded,
             F::Fragment => Self::Fragment,
+            F::DuplicateContentType => Self::DuplicateContentType,
         }
     }
 }

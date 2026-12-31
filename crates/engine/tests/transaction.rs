@@ -208,7 +208,7 @@ fn vectors_give_the_result_of_the_reference() {
     }
     assert!(failed.is_empty(), "\n{failed}");
     assert!(known.is_empty(), "no such case: {known:?}");
-    assert_eq!(cases.len(), 277);
+    assert_eq!(cases.len(), 314);
 }
 
 fn request<'a>(rules: &str, header: &'a str) -> Case<'a> {
@@ -696,6 +696,23 @@ fn flags_of_the_request_reach_the_rules() {
             _ => vec![],
         };
         assert_eq!(events, expected, "{flag:?}");
+    }
+}
+
+#[test]
+fn a_rule_can_read_that_there_is_a_second_content_type() {
+    let read =
+        r#"SecRule TX:waf_duplicate_content_type "@eq 1" "id:8,phase:1,pass,setvar:tx.told=1""#;
+    let form = ("Content-Type", "application/x-www-form-urlencoded");
+    for (headers, told) in [(vec![form], None), (vec![form, form], Some(&b"1"[..]))] {
+        let case = Case {
+            request: ["POST", "/", "1.1"],
+            headers,
+            ..Case::default()
+        };
+        let transaction = run(engine_with(read, Limits::default()), &case);
+        assert_eq!(transaction.tx(b"told"), told);
+        assert_eq!(flag_events(&transaction), []);
     }
 }
 

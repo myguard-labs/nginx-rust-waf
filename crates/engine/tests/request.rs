@@ -576,6 +576,43 @@ fn a_content_type_that_is_left_out_still_selects_the_parser() {
 }
 
 #[test]
+fn the_last_content_type_counts_and_a_second_one_is_told() {
+    let text: &[u8] = b"text/plain";
+    let parts: &[u8] = b"multipart/form-data; boundary=b";
+    let one = request(b"/", &[(b"Content-Type", FORM)]);
+    assert_eq!(flags(&one), []);
+    assert_eq!(one.content_type(), FORM);
+    assert_eq!(request(b"/", &[]).content_type(), b"");
+
+    for (headers, last, processor) in [
+        ([FORM, parts], parts, Processor::Multipart),
+        ([parts, FORM], FORM, Processor::Form),
+        ([parts, text], text, Processor::Multipart),
+        ([FORM, FORM], FORM, Processor::Form),
+    ] {
+        let headers = headers.map(|value| (&b"content-type"[..], value));
+        let found = request(b"/", &headers);
+        assert_eq!(flags(&found), [Flag::DuplicateContentType]);
+        assert_eq!(found.content_type(), last);
+        assert_eq!(found.processor(), Some(processor));
+    }
+
+    // A header over the limit still counts.
+    let few = Limits {
+        headers: 1,
+        ..Limits::default()
+    };
+    let headers: [(&[u8], &[u8]); 2] = [(b"Content-Type", FORM), (b"Content-Type", parts)];
+    let found = limited(b"/", &headers, &few);
+    assert_eq!(
+        flags(&found),
+        [Flag::HeadersLimit, Flag::DuplicateContentType]
+    );
+    assert_eq!(found.content_type(), parts);
+    assert_eq!(found.processor(), Some(Processor::Multipart));
+}
+
+#[test]
 fn a_body_without_arguments_needs_no_bytes() {
     let limits = Limits {
         bytes: 18 + 9 + 8 + 8,
