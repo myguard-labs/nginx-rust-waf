@@ -15,7 +15,7 @@
 #
 # NGINX_BUILD_DIR is set as for the module build. The testkit is fetched at TESTKIT_VERSION
 # into .build/client/. It needs curl with HTTP/2, jq, python3, eu-stack and the headers of
-# OpenSSL, zlib and nghttp2. REFUSE=1 is reserved for future refusal coverage.
+# OpenSSL, zlib and nghttp2. REFUSE=1 includes blocking in the soak.
 # CLIENT_LIMIT_SECONDS (600) is the limit for the whole test, without the wait for another
 # one with the same compiler.
 set -euo pipefail
@@ -57,7 +57,7 @@ NGINX="$(realpath -e -- "$1")"
 MODULE_SO="$(realpath -e -- "$2")"
 : "${NGINX_BUILD_DIR:?the nginx build directory, as ci/run.sh sets it}"
 REFUSE="${REFUSE:-0}"
-[ "$REFUSE" = 0 ] || { echo "error: refusal coverage is not available" >&2; exit 2; }
+[[ $REFUSE == 0 || $REFUSE == 1 ]] || { echo "error: REFUSE must be 0 or 1" >&2; exit 2; }
 # shellcheck source=ci/tools/versions-env.sh
 source "$ROOT/ci/tools/versions-env.sh"
 load_versions_env "$ROOT/.github/versions.env"
@@ -106,6 +106,10 @@ chmod 644 "$WORK/payload.bin"
 echo 'SecRule ARGS "@contains clientmarker" "id:101,phase:2,pass,log"' >"$WORK/client.conf"
 # The soak counts one rule, which nothing but the word matches.
 echo 'SecRule ARGS "@contains soakmatch" "id:100,phase:2,pass,log"' >"$WORK/soak.conf"
+if [ "$REFUSE" = 1 ]; then
+    sed -i '1i SecRuleEngine On' "$WORK/soak.conf"
+    echo 'SecRule ARGS "@contains soakdeny" "id:102,phase:2,deny,log"' >>"$WORK/soak.conf"
+fi
 chmod 644 "$WORK/client.conf" "$WORK/soak.conf"
 
 # One worker: a stopped one stops everything, and the probe answers from it.
@@ -402,6 +406,10 @@ soak() {
         pids+=($!)
         send "$MATCHING" "$protocol" "$url/match-body" --data-binary 'a=soakmatch' &
         pids+=($!)
+        if [ "$REFUSE" = 1 ]; then
+            send "$MATCHING" "$protocol" "$url/refuse?q=soakdeny" &
+            pids+=($!)
+        fi
     done
     local start="$SECONDS" last=0 now idle=0 pid running status=0
     while :; do
@@ -469,10 +477,18 @@ counts() {
         logged "$2" "$protocol 200 GET /match"
         logged "$2" "$protocol 200 POST /match-body"
         total=$((total + 2 * $1 + 2 * $2))
+        if [ "$REFUSE" = 1 ]; then
+            logged "$2" "$protocol 403 GET /refuse"
+            total=$((total + $2))
+        fi
     done
     got="$(wc -l <"$WORK/soak.log")"
     [ "$got" = "$total" ] || fail "$got requests in the access log, not $total"
     matches "$2" "$WORK/error.log"
+    if [ "$REFUSE" = 1 ]; then
+        got="$(grep -cF 'waf: refused with status 403 [rule "102"]' "$WORK/error.log")" || true
+        [ "$got" -eq "$((2 * $2))" ] || fail "$got refusals of rule 102, not $((2 * $2))"
+    fi
 }
 
 # red <what> <text> <command>...: the check must fail, and say this.
@@ -510,6 +526,10 @@ for file in "$WORK/abort.rule" "$KIT/rules/stock/slow-headers.rule" \
     "$KIT/rules/stock/short-body.rule" "$KIT/rules/stock/chunked-trickle.rule"; do
     rule_file "$file"
 done
+# The stock probe location can answer without reading a body. Also run its short-body
+# rule against the proxy location, where the WAF must wait for the missing bytes.
+sed 's@POST /__probe HTTP/1.1@POST / HTTP/1.1@' "$KIT/rules/stock/short-body.rule" >"$WORK/short-body-proxy.rule"
+rule_file "$WORK/short-body-proxy.rule"
 body_rules >"$WORK/body.rule"
 rule_file "$WORK/body.rule"
 [ "$INSPECTED" -eq 2 ] || fail "$INSPECTED bodies checked for a match, not 2"

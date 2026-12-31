@@ -35,6 +35,7 @@ chmod -R a+rX "$WORK/html"
 chmod 777 "$WORK/dav"
 
 cat >"$WORK/etc/rules" <<'RULES'
+SecRule ARGS:skip "@streq rule" "id:99,phase:1,pass,nolog,ctl:ruleRemoveById=1"
 SecRule ARGS:q "@contains fixture-deny" "id:1,phase:1,deny,log"
 SecRule ARGS:q "@contains teapot" "id:2,phase:1,deny,status:418,nolog"
 SecRule ARGS:q "@contains late" "id:3,phase:2,deny,log"
@@ -59,6 +60,7 @@ for mode in On DetectionOnly Off; do
 done
 cp "$WORK/etc/rules" "$WORK/etc/unset.conf"
 printf 'SecRuleEngine On\nInclude %s\n' "$CI/../conf/waf-base.conf" >"$WORK/etc/body-limit.conf"
+printf 'SecRuleEngine DetectionOnly\nInclude %s\n' "$CI/../conf/waf-base.conf" >"$WORK/etc/detect-limit.conf"
 
 cat >"$WORK/etc/nginx.conf" <<CONF
 load_module $MODULE_SO;
@@ -88,6 +90,11 @@ http {
         location /body-limit {
             client_max_body_size 14m;
             waf_rules_file body-limit.conf;
+            proxy_pass http://unix:$WORK/up.sock;
+        }
+        location /detect-limit {
+            client_max_body_size 14m;
+            waf_rules_file detect-limit.conf;
             proxy_pass http://unix:$WORK/up.sock;
         }
         location /dav/ { alias $WORK/dav/; dav_methods DELETE PUT; }
@@ -323,6 +330,14 @@ goes_on() {
 expect 'keep-alive after a refusal' '0 200' backend 'rule matched [id "1"] [uri "/proxy?q=fixture-deny"]
 refused with status 403 [rule "1"] [uri "/proxy?q=fixture-deny"]' goes_on
 backend_saw 1
+pipeline() { python3 -I "$CI/tools/live-client.py" pipeline "$WORK/http.sock"; }
+expect 'pipelined refusal then pass' ok ok 'rule matched [id "1"] [uri "/proxy?q=fixture-deny"]
+refused with status 403 [rule "1"] [uri "/proxy?q=fixture-deny"]' pipeline
+backend_saw 1
+h2_refusal() { python3 -I "$CI/tools/client-cancel.py" refusal "$WORK/http.sock"; }
+expect 'HTTP/2 refusal and passing stream' ok ok 'rule matched [id "1"] [uri "/proxy?q=fixture-deny"]
+refused with status 403 [rule "1"] [uri "/proxy?q=fixture-deny"]' h2_refusal
+backend_saw 1
 baseline="$(settled_fds 0)"
 for _ in {1..20}; do
     req '/proxy?q=fixture-deny' >"$WORK/many"
@@ -343,6 +358,16 @@ expect 'DetectionOnly' 200 backend 'rule matched [id "1"] [uri "/detect?q=fixtur
 expect 'no SecRuleEngine' 200 backend 'rule matched [id "1"] [uri "/unset?q=fixture-deny"]' req '/unset?q=fixture-deny'
 expect 'Off' 200 backend '' req '/off?q=fixture-deny'
 backend_saw 3
+expect 'per-request exclusion' 200 backend '' req '/proxy?q=fixture-deny&skip=rule'
+backend_saw 1
+expect 'exclusion does not persist' 403 '403 Forbidden' 'rule matched [id "1"] [uri "/proxy?q=fixture-deny"]
+refused with status 403 [rule "1"] [uri "/proxy?q=fixture-deny"]' req '/proxy?q=fixture-deny'
+backend_saw 0
+expect 'DetectionOnly phase 2' 200 backend 'rule matched [id "3"] [uri "/detect?q=late"]' req '/detect?q=late'
+expect 'DetectionOnly status' 200 backend '' req '/detect?q=teapot'
+expect 'DetectionOnly drop' 200 backend '' req '/detect?q=drop'
+expect 'DetectionOnly redirect' 200 backend '' req '/detect?to=/landing'
+backend_saw 4
 
 echo "-- phase 2 with a body"
 body_denied() {
@@ -395,12 +420,21 @@ refused with status 413 [rule "200104"] [uri "/body-limit"]'
 expect 'the inspection size cut reaches rule 200104' 413 '413 Request Entity Too Large' "$cut_lines" \
     req /body-limit "${octets[@]}"
 backend_saw 0
+expect 'DetectionOnly inspection size cut' 200 backend 'not inspected in full [flag "waf_inbound_data_error"] [uri "/detect-limit"]
+rule matched [id "200104"] [msg "The request body is too large to be inspected whole"] [uri "/detect-limit"]
+rule matched [id "200105"] [msg "No body processor for this Content-Type: no arguments read from the body"] [uri "/detect-limit"]' \
+    req /detect-limit "${octets[@]}"
+backend_saw 1
 
 # Separate the headers and body across reads. With only the headers sent, nginx owns cleanup.
 headers='POST /proxy HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 17\r\n\r\n'
 raw_body() { python3 -I "$CI/tools/live-client.py" raw "$WORK/http.sock" "$@"; }
 expect 'body sent after the headers' 403 '403 Forbidden' "$(body_denied 10 /proxy)" \
     raw_body "$headers" fixture=body-deny
+auth_headers='POST /auth/x HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 17\r\n\r\n'
+expect 'slow body before auth_request' 403 '403 Forbidden' "$(body_denied 10 /auth/x)" \
+    raw_body "$auth_headers" fixture=body-deny
+backend_saw 0
 raw_body --leave "$headers" fixture=body
 for _ in {1..20}; do
     grep -qF 'client prematurely closed connection' "$WORK/error.log" && break
@@ -410,10 +444,23 @@ grep -qF 'client prematurely closed connection' "$WORK/error.log" || fail 'nginx
 [ -z "$(new_lines)" ] || fail 'the module evaluated an aborted body'
 backend_saw 0
 
+# The abort log precedes connection finalization. Wait for its descriptor to close
+# before the reload helper measures the idle worker and adds eight sockets.
+now="$(settled_fds "$baseline")"
+[ "$now" -eq "$baseline" ] || fail "$now open descriptors before reload, $baseline expected"
+
+reload_in_flight() { python3 -I "$CI/tools/live-client.py" reload "$WORK/http.sock" "$(cat "$WORK/nginx.pid")"; }
+off_line="$(grep -nF 'waf_rules_file Off.conf' "$WORK/etc/nginx.conf" | cut -d: -f1)"
+reload_lines="$WORK/etc/Off.conf: SecRuleEngine Off: no rule of this file runs in $WORK/etc/nginx.conf:$off_line
+$(for _ in {1..8}; do body_denied 10 /proxy; echo; done)"
+expect 'reload with eight bodies in flight' ok ok "$reload_lines" reload_in_flight
+backend_saw 0
 expect 'ordinary body' 200 backend '' req /proxy --data fixture=ordinary
 expect 'DetectionOnly body' 200 backend 'rule matched [id "10"] [uri "/detect"]' req /detect "${form[@]}"
 expect 'Off body' 200 backend '' req /off "${form[@]}"
-backend_saw 3
+expect 'DetectionOnly body drop' 200 backend '' req /detect --data fixture=body-drop
+expect 'DetectionOnly body redirect' 200 backend '' req /detect --data fixture=body-moved
+backend_saw 5
 
 after_body_refusal() {
     local socket="$WORK/http.sock" url='http://localhost/proxy'

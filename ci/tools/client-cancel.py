@@ -118,5 +118,56 @@ def verify_response(sock):
             return
 
 
+def refusal(path):
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(TIMEOUT)
+    sock.connect(path)
+    sock.sendall(
+        b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+        + frame(4, 0, 0)
+        + frame(1, 5, 1, request(b"GET", b"/proxy?q=fixture-deny"))
+        + frame(1, 5, 3, request(b"GET", b"/proxy?q=hello"))
+    )
+    headers = set()
+    finished = set()
+    body = b""
+    while finished != {1, 3}:
+        kind, flags, stream, payload = read_frame(sock)
+        if kind == 7 or (kind == 3 and stream in (1, 3)):
+            sys.exit("HTTP/2 connection or stream closed early")
+        if stream not in (1, 3):
+            continue
+        if stream in finished and kind in (0, 1):
+            sys.exit(f"frame after stream {stream} ended")
+        if kind == 1:
+            # nginx may first set the dynamic table size to zero.
+            if payload.startswith(b"\x20"):
+                payload = payload[1:]
+            status = b"\x48\x03403" if stream == 1 else b"\x88"
+            if stream in headers or not flags & 4 or not payload.startswith(status):
+                sys.exit(f"unexpected headers on stream {stream}")
+            headers.add(stream)
+        elif kind == 0:
+            if stream not in headers or flags & 8:
+                sys.exit(f"unexpected DATA on stream {stream}")
+            if stream == 3:
+                body += payload
+                if len(body) > len(b"backend\n"):
+                    sys.exit("passing stream body too long")
+        else:
+            continue
+        if flags & 1:
+            if stream == 3 and body != b"backend\n":
+                sys.exit("passing stream ended without the expected body")
+            finished.add(stream)
+    sock.close()
+    if headers != {1, 3} or body != b"backend\n":
+        sys.exit("HTTP/2 streams did not both complete")
+    print("ok")
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if sys.argv[1:2] == ["refusal"]:
+        refusal(sys.argv[2])
+    else:
+        main(sys.argv[1])

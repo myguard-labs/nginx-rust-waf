@@ -27,7 +27,7 @@
 # live-test need the nginx stage first; symbols, load, module-test, module-leak-test,
 # module-client-test and live-test the build.
 # live-test and module-client-test need python3 and a curl with HTTP/2, module-client-test also
-# eu-stack. REFUSE=1 is reserved for future refusal coverage. module-leak-test and
+# eu-stack. The client test includes refusal coverage. module-leak-test and
 # module-client-test fetch nginx-module-testkit.
 # lint is lint-shellcheck, -yamllint, -actionlint, -zizmor, -workflows, -gitleaks and
 # -codespell, which can be named too. clippy-engine needs no nginx.
@@ -440,7 +440,7 @@ stage_module_leak_test() {
 
 # Slow, aborted and cancelled requests, and a soak under a hang guard.
 stage_module_client_test() {
-    ./ci/module-client-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
+    REFUSE=1 ./ci/module-client-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
 }
 
 # nginx and the module with AddressSanitizer, built by the script itself.
