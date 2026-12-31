@@ -5,6 +5,25 @@
 
 use crate::{body, request};
 
+/// A rule refuses the request. There is at most one in a transaction, and only when the mode
+/// is `On` at that moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decision {
+    /// Any number that `status` takes, also with a `redirect` address: `redirect` makes it
+    /// 302 when it is not from 301 to 307, but a `status` that runs after it still counts.
+    pub status: u16,
+    /// The address to send the client to. Macros can put any byte of the request in it but
+    /// NUL, CR and LF too: the caller must check it before it goes into a header.
+    /// [`Flag::TxLimit`] tells when it may be cut.
+    pub redirect: Option<Box<[u8]>>,
+    /// The last action was `drop`. libmodsecurity 3.0.19 answers it as `deny`.
+    pub drop: bool,
+    /// The first link of the rule, by index in `RuleSet::links`.
+    pub link: usize,
+    /// 0 for a rule without an id.
+    pub id: u64,
+}
+
 macro_rules! flags {
     ($($(#[$doc:meta])* $flag:ident = $name:literal,)+) => {
         /// Something about the request that a rule must be able to see: a TX variable that

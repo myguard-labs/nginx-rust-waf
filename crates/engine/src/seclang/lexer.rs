@@ -7,6 +7,7 @@
 use memchr::{memchr, memchr_iter, memchr2};
 
 use super::error::{Syntax, show, syntax};
+use super::rules::Mode;
 
 /// A directive and its arguments, without the quotes around them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +24,7 @@ pub(crate) enum Directive<'a> {
     ComponentSignature(&'a [u8]),
     /// The map file and the code page.
     UnicodeMapFile(&'a [u8], &'a [u8]),
+    RuleEngine(Mode),
     /// Everything up to the end of the line: ids and ranges, each with or without quotes.
     RemoveById(&'a [u8]),
     RemoveByTag(&'a [u8]),
@@ -167,6 +169,8 @@ impl<'a> Lexer<'a> {
         } else if is("SecUnicodeMapFile") {
             let file = self.one_line("a file name")?;
             Directive::UnicodeMapFile(file, self.one_line("a code page")?)
+        } else if is("SecRuleEngine") {
+            self.mode()?
         } else if is("Include") {
             Directive::Include(self.one_line("a file name")?)
         } else if is("SecRuleRemoveById") {
@@ -194,6 +198,21 @@ impl<'a> Lexer<'a> {
             rest => return syntax(rest, "unexpected text after the directive"),
         }
         Ok(directive)
+    }
+
+    /// `On`, `Off` or `DetectionOnly`. As in 3.0.19 without quotes, and a comment can follow.
+    fn mode(&mut self) -> Result<Directive<'a>, Syntax<'a>> {
+        let start = skip_blanks(self.rest);
+        let line = self.line()?;
+        let name = word(line);
+        let after = skip_blanks(&line[name.len()..]);
+        match (Mode::from_name(name), after) {
+            (Some(mode), [] | [b'\r'] | [b'#', ..]) => Ok(Directive::RuleEngine(mode)),
+            _ => syntax(
+                start,
+                "SecRuleEngine needs On, Off or DetectionOnly, without quotes",
+            ),
+        }
     }
 
     /// `"quoted"`, or everything up to the next blank.

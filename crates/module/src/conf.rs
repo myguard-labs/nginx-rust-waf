@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use waf_engine::program::{Program, Refused};
-use waf_engine::seclang::{Error, Limits, Skip, Source, Support, load};
+use waf_engine::seclang::{Error, Limits, Mode, Skip, Source, Support, load};
 use waf_engine::transaction::{self, Engine};
 
 use crate::disk::{self, Disk};
@@ -54,7 +54,20 @@ fn compile(path: &str, mut warn: impl FnMut(&str)) -> Result<Program, String> {
         .to_string()
     })?;
     let report = loaded.report;
-    let program = Program::new(loaded.rules);
+    let mut rules = loaded.rules;
+    if rules.mode == Mode::Off {
+        warn(&format!(
+            "{}: SecRuleEngine Off: no rule of this file runs",
+            shown(path, MAX_SHOWN)
+        ));
+    } else if rules.detection_only() {
+        // The module drops the decision of the engine, so it must not end the inspection.
+        warn(&format!(
+            "{}: SecRuleEngine On and ctl:ruleEngine=On only detect for now: no request is refused",
+            shown(path, MAX_SHOWN)
+        ));
+    }
+    let program = Program::new(rules);
 
     let refused = program.refused();
     if report.skips.is_empty() && refused.is_empty() {

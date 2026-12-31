@@ -16,8 +16,8 @@ use super::loader::Loader;
 use super::pool::{Id, Interner, index32};
 use super::read::{Files, Place, Statement};
 use super::rules::{
-    Assign, BodyProcessor, Chain, Ctl, Data, Disruptive, Effect, IndexList, Key, Meta, Number,
-    Operator, Part, Selector, Severity, Str, TagList, Target, Text, TxName,
+    Allow, Assign, BodyProcessor, Chain, Ctl, Data, Disruptive, Effect, IndexList, Key, Meta, Mode,
+    Number, Operator, Part, Selector, Severity, Str, TagList, Target, Text, TxName,
 };
 use super::support::{Action, CtlName, Name, Op, Support, Transform, Var};
 use super::target::{
@@ -47,8 +47,7 @@ pub(crate) struct Budget(pub u32);
 
 impl Budget {
     pub fn spend(&mut self, references: usize) -> Result<(), &'static str> {
-        const TOO_MANY: &str =
-            "too many references to rules and inherited transformations in total";
+        const TOO_MANY: &str = "too many references to rules and inherited actions in total";
         let left = self.0.checked_sub(index32(references));
         self.0 = left.ok_or(TOO_MANY)?;
         Ok(())
@@ -125,7 +124,8 @@ pub(crate) enum Change<'f> {
 #[derive(Debug, Default)]
 struct Defaults {
     set: bool,
-    disruptive: Option<Disruptive>,
+    /// All disruptive actions, in the order as written. `block` does every one of them.
+    disruptive: Vec<Disruptive>,
     status: Option<u16>,
     log: Option<bool>,
     audit_log: Option<bool>,
@@ -164,12 +164,10 @@ struct Settings<'f> {
     id: Option<u64>,
     phase: Option<u8>,
     chain: bool,
-    disruptive: Option<Action>,
-    status: Option<u16>,
-    /// `block` was used.
-    block: bool,
-    /// The status that was given after the last `block`.
-    status_after_block: Option<u16>,
+    /// The disruptive actions without `block`. Of a rule only the last one counts.
+    disruptive: Vec<Effect>,
+    /// The length of `Builder::effects` at every `block`: its place among the effects.
+    blocks: Vec<usize>,
     log: Option<bool>,
     audit_log: Option<bool>,
     severity: Option<Severity>,
@@ -202,6 +200,8 @@ pub(crate) struct Builder<'f, 'l> {
     data_index: HashMap<String, u32>,
     /// The entries of the last `SecUnicodeMapFile`.
     pub unicode: Option<Vec<(u16, u8)>>,
+    /// The last `SecRuleEngine`.
+    pub mode: Mode,
     /// Lists of numbers: the data files of an operator here, rules and links later.
     pub(crate) indexes: Interner<IndexList, u32>,
 
@@ -250,6 +250,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             data: Vec::new(),
             data_index: HashMap::new(),
             unicode: None,
+            mode: Mode::default(),
             indexes: Interner::new(),
             targets: Vec::new(),
             exclusions: Vec::new(),
@@ -304,6 +305,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             sec_marker,
             sec_component_signature,
             sec_unicode_map_file,
+            sec_rule_engine,
             sec_rule_remove,
             sec_rule_update_target_by_id,
             sec_rule_update_target_other,
@@ -338,6 +340,10 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             Directive::UnicodeMapFile(file, page) => {
                 *sec_unicode_map_file += 1;
                 self.unicode_map(place, file, page)?;
+            }
+            Directive::RuleEngine(mode) => {
+                *sec_rule_engine += 1;
+                self.mode = mode;
             }
             Directive::RemoveById(list) => {
                 *sec_rule_remove += 1;
@@ -424,7 +430,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
 
         let mut open = match self.open.take() {
             Some(open) => {
-                if settings.disruptive.is_some() {
+                if !settings.disruptive.is_empty() {
                     return Err(files.error(
                         place,
                         "only the first rule of a chain can have a disruptive action",
@@ -453,7 +459,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             let mut draft = self.draft(place, &settings, open.phase, head.as_ref())?;
             draft.targets = target_start.0..self.targets.len();
             draft.exclusions = target_start.1..self.exclusions.len();
-            draft.effects = effect_start..self.effects.len();
+            draft.effects = self.finish_effects(place, effect_start, &settings, open.phase)?;
             draft.operator = op;
             draft.negated = negated;
             open.links.push(draft);
@@ -490,7 +496,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
         }
         if chain.problem.is_none() {
             let mut draft = self.draft(place, &settings, chain.phase, None)?;
-            draft.effects = effect_start..self.effects.len();
+            draft.effects = self.finish_effects(place, effect_start, &settings, chain.phase)?;
             chain.links.push(draft);
         }
         self.close_chain(chain)?;
@@ -610,25 +616,6 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
         head: Option<&Meta>,
     ) -> Result<Draft<'f>, Error> {
         let defaults = &self.defaults[usize::from(phase) - 1];
-        let (disruptive, status) = match (head, settings.disruptive) {
-            // The first rule decides for the whole chain.
-            (Some(head), _) => (head.disruptive, head.status),
-            (None, action) => {
-                let action = match action {
-                    Some(Action::Block) => defaults.disruptive,
-                    action => action.and_then(disruptive),
-                };
-                let action = action.unwrap_or(Disruptive::Pass);
-                // `block` runs a default `pass`, and that drops every status before it.
-                let dropped = settings.block && defaults.disruptive == Some(Disruptive::Pass);
-                let status = if dropped && action != Disruptive::Pass {
-                    settings.status_after_block
-                } else {
-                    settings.status.or(defaults.status)
-                };
-                (action, status)
-            }
-        };
         let log = settings.log.or(head.map(|h| h.log)).or(defaults.log);
         let audit_log = settings
             .audit_log
@@ -662,13 +649,45 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
                 tags: self.tags.intern(&settings.tags),
                 file: place.file,
                 line: place.line,
-                status,
                 severity: settings.severity,
-                disruptive,
+                block: !settings.blocks.is_empty(),
                 log: log.unwrap_or(true),
                 audit_log: audit_log.unwrap_or(true),
             },
         })
+    }
+
+    /// Puts the effects of a link, which are the last ones, in the order in which 3.0.19
+    /// runs them: the status of the defaults, its own ones with the disruptive defaults
+    /// where it has `block`, and its disruptive action.
+    fn finish_effects(
+        &mut self,
+        place: Place,
+        start: usize,
+        settings: &Settings<'f>,
+        phase: u8,
+    ) -> Result<Range<usize>, Error> {
+        let defaults = &self.defaults[usize::from(phase) - 1];
+        if defaults.status.is_some() || !settings.blocks.is_empty() {
+            let own = self.effects.split_off(start);
+            let ready = DraftEffect::Ready;
+            let status = defaults.status.map(Effect::Status).map(ready);
+            self.effects.extend(status);
+            let mut done = 0;
+            for &block in &settings.blocks {
+                let spent = self.budget.spend(defaults.disruptive.len());
+                spent.map_err(|reason| self.files.error(place, reason))?;
+                self.effects.extend(&own[done..block - start]);
+                done = block - start;
+                let disruptive = defaults.disruptive.iter().copied();
+                self.effects
+                    .extend(disruptive.map(Effect::Disrupt).map(ready));
+            }
+            self.effects.extend(&own[done..]);
+        }
+        let last = settings.disruptive.last().copied().map(DraftEffect::Ready);
+        self.effects.extend(last);
+        Ok(start..self.effects.len())
     }
 
     // Variables
@@ -947,10 +966,8 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             id: None,
             phase: None,
             chain: false,
-            disruptive: None,
-            status: None,
-            block: false,
-            status_after_block: None,
+            disruptive: Vec::new(),
+            blocks: Vec::new(),
             log: None,
             audit_log: None,
             severity: None,
@@ -998,10 +1015,6 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
         to: &mut Settings<'f>,
     ) -> Checked<'f, ()> {
         let wrong = |what: &str| syntax(raw.at, format!("{} is not {what}", show(value(raw))));
-        // Beside another one `block` does nothing, in either order.
-        if action.is_disruptive() && (action != Action::Block || to.disruptive.is_none()) {
-            to.disruptive = Some(action);
-        }
         match action {
             Action::Id => match number(value(raw)) {
                 Some(id) => to.id = Some(id),
@@ -1013,10 +1026,8 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             },
             Action::Status => match number(value(raw)) {
                 Some(status @ 100..=599) => {
-                    to.status = u16::try_from(status).ok();
-                    if to.block {
-                        to.status_after_block = to.status;
-                    }
+                    let effect = Effect::Status(status as u16);
+                    self.effects.push(DraftEffect::Ready(effect));
                 }
                 _ => return wrong("an HTTP status"),
             },
@@ -1057,9 +1068,29 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             Action::Ctl => return self.ctl(raw),
             // They only say how good the rule is.
             Action::Accuracy | Action::Maturity => {}
-            Action::Block => (to.block, to.status_after_block) = (true, None),
-            Action::Deny | Action::Drop | Action::Pass => {}
-            Action::Allow if raw.value.is_none() => {}
+            Action::Block => to.blocks.push(self.effects.len()),
+            Action::Deny => to.disruptive.push(Effect::Disrupt(Disruptive::Deny)),
+            Action::Drop => to.disruptive.push(Effect::Disrupt(Disruptive::Drop)),
+            Action::Pass => to.disruptive.push(Effect::Disrupt(Disruptive::Pass)),
+            Action::Allow => {
+                let allow = match raw.value.map(<[u8]>::to_ascii_lowercase).as_deref() {
+                    None => Allow::All,
+                    Some(b"request") => Allow::Request,
+                    Some(b"phase") => Allow::Phase,
+                    Some(_) => return wrong("a value for allow, which takes phase or request"),
+                };
+                to.disruptive
+                    .push(Effect::Disrupt(Disruptive::Allow(allow)));
+            }
+            Action::Redirect if value(raw).is_empty() => return wrong("an address"),
+            Action::Redirect | Action::Proxy => match self.text(value(raw)) {
+                Ok(value) if action == Action::Redirect => {
+                    to.disruptive
+                        .push(Effect::Disrupt(Disruptive::Redirect(value)));
+                }
+                Ok(value) => to.disruptive.push(Effect::Other { action, value }),
+                Err(problem) => return Ok(Err(problem)),
+            },
             _ => match self.text(value(raw)) {
                 Ok(value) => {
                     let effect = Effect::Other { action, value };
@@ -1180,16 +1211,10 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
                 None => return Ok(problem(Unsupported::Ctl, text)),
             },
             CtlName::RuleEngine => {
-                let run = if value.eq_ignore_ascii_case(b"off") {
-                    false
-                } else if value.eq_ignore_ascii_case(b"on")
-                    || value.eq_ignore_ascii_case(b"detectiononly")
-                {
-                    true
-                } else {
+                let Some(mode) = Mode::from_name(value) else {
                     return syntax(raw.at, "ctl:ruleEngine needs On, Off or DetectionOnly");
                 };
-                DraftEffect::Ready(Effect::Ctl(Ctl::RuleEngine(run)))
+                DraftEffect::Ready(Effect::Ctl(Ctl::RuleEngine(mode)))
             }
             name => {
                 // As in 3.0.19, which takes On and Off and does nothing with them:
@@ -1213,6 +1238,10 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
     fn default_action(&mut self, place: Place, list: &'f [u8]) -> Result<(), Syntax<'f>> {
         // Every action is looked at again below, so what this finds first is not needed.
         let settings = self.actions(Some(list), &mut None)?;
+        let status = self.effects.iter().rev().find_map(|effect| match *effect {
+            DraftEffect::Ready(Effect::Status(status)) => Some(status),
+            _ => None,
+        });
         self.effects.clear();
         if settings.own_transforms {
             return syntax(list, "SecDefaultAction cannot have t:none");
@@ -1238,13 +1267,15 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
                     unsupported.get_or_insert_with(|| item.clone());
                     (Unsupported::Transformation, item)
                 }
-                // `allow:phase` and `allow:request` would lose their value.
-                Some(action @ Action::Allow) if raw.value.is_some() => {
-                    return not_a_default(&raw, action);
-                }
-                // The address of these two has no place in the defaults.
-                Some(action @ (Action::Redirect | Action::Proxy)) => {
-                    return not_a_default(&raw, action);
+                // `block` could not do it.
+                Some(action @ Action::Proxy) => return not_a_default(&raw, action),
+                Some(Action::Redirect) if supported => {
+                    if let Err(problem) = self.text(value(&raw)) {
+                        let item = problem.item;
+                        let what = format!("{item} in a default redirect is not supported");
+                        return syntax(raw.at, what);
+                    }
+                    continue;
                 }
                 Some(action) if action.is_disruptive() && !supported => {
                     return not_a_default(&raw, action);
@@ -1271,12 +1302,20 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             self.skip(place, None, 0, reason, item);
         }
 
-        let Some(action) = settings.disruptive.and_then(disruptive) else {
+        let disruptive = settings
+            .disruptive
+            .iter()
+            .filter_map(|effect| match *effect {
+                Effect::Disrupt(action) => Some(action),
+                _ => None,
+            });
+        let disruptive: Vec<_> = disruptive.collect();
+        if disruptive.is_empty() {
             return syntax(
                 list,
                 "SecDefaultAction needs a disruptive action, such as pass",
             );
-        };
+        }
         let phase = settings.phase.unwrap_or(DEFAULT_PHASE);
         let defaults = &mut self.defaults[usize::from(phase) - 1];
         if defaults.set {
@@ -1287,8 +1326,8 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
         }
         *defaults = Defaults {
             set: true,
-            disruptive: Some(action),
-            status: settings.status,
+            disruptive,
+            status,
             log: settings.log,
             audit_log: settings.audit_log,
             transforms: settings.transforms,
@@ -1385,18 +1424,6 @@ fn severity(text: &[u8]) -> Option<Severity> {
         .iter()
         .find(|(name, _)| text.eq_ignore_ascii_case(name.as_bytes()));
     named.map(|&(_, severity)| severity)
-}
-
-fn disruptive(action: Action) -> Option<Disruptive> {
-    Some(match action {
-        Action::Pass => Disruptive::Pass,
-        Action::Deny => Disruptive::Deny,
-        Action::Drop => Disruptive::Drop,
-        Action::Allow => Disruptive::Allow,
-        Action::Redirect => Disruptive::Redirect,
-        Action::Proxy => Disruptive::Proxy,
-        _ => return None,
-    })
 }
 
 /// The processors that libmodsecurity has a `ctl` for. It has none for `MULTIPART`, which

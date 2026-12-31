@@ -69,7 +69,7 @@ fn rules(setvars: &[&str]) -> RuleSet {
         let id = number + 1;
         writeln!(
             text,
-            "SecAction \"id:{id},phase:1,pass,nolog,setvar:{quote}{setvar}{quote}\""
+            "SecAction \"id:{id},phase:1,nolog,setvar:{quote}{setvar}{quote}\""
         )
         .unwrap();
     }

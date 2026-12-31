@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Thijs Eilander
 // SPDX-License-Identifier: BSD-2-Clause
 
-//! Runs the rules on one request, with the order of libmodsecurity 3.0.19. It only
-//! reports: no action of a rule stops the request.
+//! Runs the rules on one request, with the order of libmodsecurity 3.0.19, and says
+//! whether they refuse it: see [`Decision`]. The caller has to act on that.
 //!
 //! What a value does when it matches comes before the next value: captures, then
 //! `MATCHED_VAR` and the like, then every `setvar`. That also holds for a link of a chain
@@ -20,7 +20,7 @@ mod variables;
 use std::sync::Arc;
 
 pub use check::{Check, Checks, Finding, Findings, View};
-pub use report::{Event, Flag, Message};
+pub use report::{Decision, Event, Flag, Message};
 
 use crate::body::{self, Processor};
 use crate::program::Program;
@@ -159,7 +159,11 @@ impl Transaction {
         headers: impl IntoIterator<Item = (&'a [u8], &'a [u8])>,
     ) -> Self {
         let request = Request::new(head, headers, &engine.names, &engine.limits.request);
-        let mut state = State::new(&engine.limits, Choice::new(request.processor()));
+        let mut state = State::new(
+            &engine.limits,
+            Choice::new(request.processor()),
+            engine.program.rules().mode,
+        );
         state.read_flags(&request, Flags::default());
         Self {
             engine,
@@ -169,9 +173,13 @@ impl Transaction {
         }
     }
 
-    /// Runs the rules of phase 1. Call it once, before [`Transaction::request_body`].
-    pub fn request_headers(&mut self) {
-        self.run(1, &Body::default());
+    /// Runs the rules of phase 1. Call it once, before [`Transaction::request_body`]. Gives
+    /// the decision when a rule refuses the request.
+    pub fn request_headers(&mut self) -> Option<&Decision> {
+        if self.state.is_done() {
+            return None;
+        }
+        self.run(1, &Body::default())
     }
 
     /// Tells the rules that [`Transaction::request_body`] gets only the start of the body.
@@ -183,11 +191,13 @@ impl Transaction {
     }
 
     /// Parses the whole body, empty when there is none, and runs the rules of phase 2.
-    /// Call it once. After `ctl:ruleEngine=Off` the body is not read: no rule and no
-    /// check runs, and nothing is reported about it.
-    pub fn request_body(&mut self, bytes: &[u8]) {
-        if self.state.off {
-            return;
+    /// Call it once. Gives the decision when a rule of this phase refuses the request.
+    ///
+    /// After a decision in phase 1, `allow`, `allow:request` or `ctl:ruleEngine=Off` the
+    /// body is not read: no rule and no check runs, and nothing is reported about it.
+    pub fn request_body(&mut self, bytes: &[u8]) -> Option<&Decision> {
+        if self.state.is_done() {
+            return None;
         }
         let body = Body::parse(
             bytes,
@@ -197,10 +207,10 @@ impl Transaction {
             &self.engine.limits.body,
         );
         self.state.read_flags(&self.request, body.flags);
-        self.run(2, &body);
+        self.run(2, &body)
     }
 
-    fn run(&mut self, phase: usize, body: &Body<'_>) {
+    fn run(&mut self, phase: usize, body: &Body<'_>) -> Option<&Decision> {
         let Engine {
             program,
             limits,
@@ -208,18 +218,18 @@ impl Transaction {
             ..
         } = &*self.engine;
         Run::new(program, limits, &self.request, body, &mut self.state).phase(phase);
-        if self.state.off {
-            return;
+        if !self.state.skips_checks() {
+            check::run(
+                checks,
+                phase,
+                self.request.view(body.bytes),
+                body,
+                self.state.choice,
+                &mut self.found,
+                limits,
+            );
         }
-        check::run(
-            checks,
-            phase,
-            self.request.view(body.bytes),
-            body,
-            self.state.choice,
-            &mut self.found,
-            limits,
-        );
+        self.state.decision.as_ref()
     }
 
     /// What was reported so far, in order.

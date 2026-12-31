@@ -16,7 +16,8 @@ use ahash::AHashMap as HashMap;
 
 use crate::operators::{Comparison, KeyPattern, Operator, Options};
 use crate::seclang::{
-    Assign, Ctl, Effect, Id, Link, Name, Op, RuleSet, Selector, Str, Text, TxName, Var, printable,
+    Assign, Ctl, Disruptive, Effect, Id, Link, Name, Op, RuleSet, Selector, Str, Text, TxName, Var,
+    printable,
 };
 
 pub use tree::Step;
@@ -55,14 +56,25 @@ pub struct KeyRegex {
 /// expressions times the names. The CRS needs less than a hundredth.
 const MAX_KNOWN: usize = 16 << 20;
 
-/// What a link does when it matches, in the order as written. Both lists are also in
+/// What a link does when it matches, in the order in which it runs. Both lists are also in
 /// `RuleSet::effects`, with what only a table of the caller allows.
 #[derive(Debug, Default)]
 pub struct Effects {
     /// Run for every value that matches.
     pub setvars: Box<[(TxName, Assign)]>,
-    /// Run once, when the whole chain has matched.
-    pub ctls: Box<[Ctl]>,
+    /// Run once, when the whole chain has matched, the last link first. See
+    /// [`Effect`] for the order.
+    pub finals: Box<[Final]>,
+}
+
+/// One of [`Effects::finals`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Final {
+    Ctl(Ctl),
+    /// `status`, in every mode.
+    Status(u16),
+    /// Only when the mode is `On` at this moment: an earlier `Ctl` in the list counts.
+    Disrupt(Disruptive),
 }
 
 /// A rule that was switched off with its whole chain, because a part of it cannot run.
@@ -269,13 +281,15 @@ fn split(list: &[Effect]) -> Effects {
         Effect::SetVar { name, value } => Some((name, value)),
         _ => None,
     });
-    let ctls = list.iter().filter_map(|effect| match *effect {
-        Effect::Ctl(ctl) => Some(ctl),
-        _ => None,
+    let finals = list.iter().filter_map(|effect| match *effect {
+        Effect::Ctl(ctl) => Some(Final::Ctl(ctl)),
+        Effect::Status(status) => Some(Final::Status(status)),
+        Effect::Disrupt(action) => Some(Final::Disrupt(action)),
+        Effect::SetVar { .. } | Effect::Other { .. } => None,
     });
     Effects {
         setvars: setvars.collect(),
-        ctls: ctls.collect(),
+        finals: finals.collect(),
     }
 }
 

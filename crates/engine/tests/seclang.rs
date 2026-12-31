@@ -4,8 +4,9 @@
 //! Parser cases on small rule files in memory. They need no rule set on disk.
 
 use waf_engine::seclang::{
-    Action, Ctl, CtlName, Disruptive, Effect, Error, Limits, Loaded, Loader, MemoryLoader, Name,
-    Op, Selector, Set, Severity, Source, Support, Target, Transform, Unsupported, Var, load,
+    Action, Allow, Ctl, CtlName, Disruptive, Effect, Error, Limits, Loaded, Loader, MemoryLoader,
+    Mode, Name, Op, Part, Selector, Set, Severity, Source, Support, Target, Transform, Unsupported,
+    Var, load,
 };
 use waf_engine::transform::Transformation;
 
@@ -234,7 +235,9 @@ fn a_ctl_on_a_chain_looks_at_each_link() {
          SecRule ARGS \"b\" \"tag:T\"\n",
     );
     let effects = loaded.rules.effects.get(loaded.rules.links[0].effects);
-    let found: Vec<_> = effects
+    let (last, ctls) = effects.split_last().unwrap();
+    assert_eq!(*last, Effect::Disrupt(Disruptive::Pass));
+    let found: Vec<_> = ctls
         .iter()
         .map(|effect| match *effect {
             Effect::Ctl(Ctl::RemoveTarget { links, .. }) => loaded.rules.indexes.get(links),
@@ -257,7 +260,9 @@ fn a_ctl_by_id_leaves_a_sec_action() {
          SecRule ARGS \"@unconditionalMatch\" \"id:3,phase:1,pass\"\n",
     );
     let effects = loaded.rules.effects.get(loaded.rules.links[0].effects);
-    let found: Vec<_> = effects
+    let (last, ctls) = effects.split_last().unwrap();
+    assert_eq!(*last, Effect::Disrupt(Disruptive::Pass));
+    let found: Vec<_> = ctls
         .iter()
         .map(|effect| match *effect {
             Effect::Ctl(Ctl::RemoveRules(rules)) => loaded.rules.indexes.get(rules),
@@ -572,30 +577,36 @@ fn an_unsupported_transformation_in_the_default_actions() {
 /// What `block` does must be known, so this is an error and not a report.
 #[test]
 fn a_disruptive_default_action_that_is_not_supported() {
+    assert_eq!(
+        fails("\nSecDefaultAction \"phase:2,log,proxy:http://a.example/\"\n"),
+        "main.conf:2: proxy in SecDefaultAction is not supported"
+    );
+
+    let mut support = Support::crs();
+    for name in ["drop", "allow", "redirect"] {
+        support
+            .actions
+            .remove(Action::from_name(name.as_bytes()).unwrap());
+    }
     for (list, name) in [
         ("drop", "drop"),
         ("allow", "allow"),
         ("allow:phase", "allow"),
         ("deny,redirect:http://a.example/", "redirect"),
-        ("proxy:http://a.example/", "proxy"),
     ] {
+        let text = format!("SecDefaultAction \"phase:2,log,{list}\"\n");
+        let error = with(&support, &text, &MemoryLoader::new()).expect_err(list);
         assert_eq!(
-            fails(&format!("\nSecDefaultAction \"phase:2,log,{list}\"\n")),
-            format!("main.conf:2: {name} in SecDefaultAction is not supported")
+            error.message,
+            format!("{name} in SecDefaultAction is not supported")
         );
     }
 
-    // The address would get lost, also when the rules themselves can have one.
-    let mut support = Support::crs();
-    support.actions = Set::of(&[Action::Phase, Action::Redirect]);
-    let first = Source {
-        name: "main.conf".into(),
-        bytes: b"SecDefaultAction \"phase:2,redirect:/a\"\n".into(),
-    };
-    let error = load(first, &MemoryLoader::new(), &support, &Limits::default()).unwrap_err();
+    // An address that cannot be built. A rule with it would be skipped.
+    let error = fails("SecDefaultAction \"phase:2,log,deny,redirect:/%{GEO.a}\"\n");
     assert_eq!(
-        error.message,
-        "redirect in SecDefaultAction is not supported"
+        error,
+        "main.conf:1: %{GEO.a} in a default redirect is not supported"
     );
 
     // `block` cannot say what `block` does.
@@ -757,33 +768,86 @@ fn a_directive_does_not_swallow_the_next_lines() {
     }
 }
 
-/// `block` alone takes everything from the default actions. Beside another disruptive
-/// action it changes nothing, in either order. Compared with libmodsecurity 3.0.19.
+/// What a link does, in order, in the words of the rules.
+fn effects(of: &Loaded, link: usize) -> String {
+    let rules = &of.rules;
+    let list = rules.effects.get(rules.links[link].effects);
+    let words = list.iter().map(|effect| match *effect {
+        Effect::SetVar { .. } => "setvar".into(),
+        Effect::Ctl(Ctl::RuleEngine(mode)) => format!("{mode:?}"),
+        Effect::Ctl(_) => "ctl".into(),
+        Effect::Status(status) => status.to_string(),
+        Effect::Disrupt(Disruptive::Pass) => "pass".into(),
+        Effect::Disrupt(Disruptive::Deny) => "deny".into(),
+        Effect::Disrupt(Disruptive::Drop) => "drop".into(),
+        Effect::Disrupt(Disruptive::Allow(Allow::All)) => "allow".into(),
+        Effect::Disrupt(Disruptive::Allow(Allow::Request)) => "allow:request".into(),
+        Effect::Disrupt(Disruptive::Allow(Allow::Phase)) => "allow:phase".into(),
+        Effect::Disrupt(Disruptive::Redirect(text)) => {
+            let parts = rules.texts.get(text).iter().map(|part| match *part {
+                Part::Literal(text) => String::from_utf8_lossy(rules.strings.get(text)),
+                Part::Macro { .. } => "%".into(),
+            });
+            parts.collect()
+        }
+        Effect::Other { action, .. } => action.name().into(),
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// The order of 3.0.19: the status of the defaults, the actions of the rule as written with
+/// the disruptive defaults for every `block`, and the last disruptive action of the rule.
 #[test]
-fn the_disruptive_action_and_the_status() {
+fn what_a_rule_does_at_the_end_and_in_which_order() {
     const DENY: &str = "phase:2,log,deny,status:501";
     const PASS: &str = "phase:2,log,pass,status:501";
-    for (default, actions, disruptive, status) in [
-        ("", "deny", Disruptive::Deny, None),
-        ("", "deny,block", Disruptive::Deny, None),
-        ("", "block", Disruptive::Pass, None),
-        (DENY, "deny", Disruptive::Deny, Some(501)),
-        (DENY, "deny,status:404", Disruptive::Deny, Some(404)),
-        (DENY, "status:404,block", Disruptive::Deny, Some(404)),
-        (DENY, "block", Disruptive::Deny, Some(501)),
-        (DENY, "pass,block", Disruptive::Pass, Some(501)),
-        (DENY, "block,pass", Disruptive::Pass, Some(501)),
-        (DENY, "deny,pass,block", Disruptive::Pass, Some(501)),
-        (PASS, "deny", Disruptive::Deny, Some(501)),
-        (PASS, "deny,block,status:404", Disruptive::Deny, Some(404)),
-        ("phase:2,log,deny,block", "block", Disruptive::Deny, None),
-        // `block` runs a default `pass`, and that drops every status given before it.
-        (PASS, "deny,block", Disruptive::Deny, None),
-        (PASS, "block,deny", Disruptive::Deny, None),
-        (PASS, "status:404,deny,block", Disruptive::Deny, None),
-        (PASS, "block,status:404,deny", Disruptive::Deny, Some(404)),
-        ("", "status:404,deny,block", Disruptive::Deny, Some(404)),
-        (DENY, "status:404,deny,block", Disruptive::Deny, Some(404)),
+    const TWO: &str = "phase:2,status:401,redirect:/a%{ARGS.a},deny,status:402";
+    for (default, actions, expected) in [
+        ("", "log", ""),
+        ("", "deny", "deny"),
+        ("", "drop", "drop"),
+        ("", "deny,block", "deny"),
+        ("", "block", ""),
+        ("", "deny,pass", "pass"),
+        ("", "redirect:'/b,c',status:301", "301 /b,c"),
+        ("", "redirect:/%{ARGS.a}/c,allow", "allow"),
+        ("", "allow:PHASE", "allow:phase"),
+        ("", "allow:request", "allow:request"),
+        (
+            "",
+            "deny,setvar:tx.a=1,status:404,status:405",
+            "setvar 404 405 deny",
+        ),
+        (DENY, "log", "501"),
+        (DENY, "deny,status:404", "501 404 deny"),
+        (DENY, "status:404,block", "501 404 deny"),
+        (DENY, "block,status:404", "501 deny 404"),
+        (DENY, "pass,block", "501 deny pass"),
+        (DENY, "block,pass", "501 deny pass"),
+        (PASS, "deny,block", "501 pass deny"),
+        (PASS, "status:404,deny,block", "501 404 pass deny"),
+        (PASS, "block,status:404,deny", "501 pass 404 deny"),
+        (DENY, "ctl:ruleEngine=on,block", "501 On deny"),
+        (DENY, "block,ctl:ruleEngine=OFF,drop", "501 deny Off drop"),
+        (
+            DENY,
+            "ctl:ruleEngine=DetectionOnly,setvar:tx.a=1",
+            "501 DetectionOnly setvar",
+        ),
+        (TWO, "log", "402"),
+        (TWO, "block", "402 /a% deny"),
+        (
+            TWO,
+            "block,setvar:tx.a=1,block,allow",
+            "402 /a% deny setvar /a% deny allow",
+        ),
+        (
+            "phase:2,block,allow:request,block",
+            "block",
+            "allow:request",
+        ),
+        // Another phase.
+        ("phase:1,deny,status:501", "block,status:404", "404"),
     ] {
         let mut text = String::new();
         if !default.is_empty() {
@@ -791,20 +855,168 @@ fn the_disruptive_action_and_the_status() {
         }
         let one = format!("{text}SecRule ARGS \"@rx a\" \"id:1,phase:2,{actions}\"\n");
         let action = format!("{text}SecAction \"id:1,phase:2,{actions}\"\n");
-        // The first rule of a chain decides for the others.
+        for text in [&one, &action] {
+            let loaded = loaded(text);
+            assert_eq!(reports(&loaded), [""; 0], "{text}");
+            assert_eq!(effects(&loaded, 0), expected, "{text}");
+            assert_eq!(
+                loaded.rules.meta[0].block,
+                actions.split(',').any(|action| action == "block"),
+                "{text}"
+            );
+        }
+        // Every link has its own list, and the defaults of the phase of the first rule.
         let chain = format!(
             "{text}SecRule ARGS \"@rx a\" \"id:1,phase:2,{actions},chain\"\n\
-             SecRule ARGS \"@rx b\" \"status:405\"\n"
+             SecRule ARGS \"@rx b\" \"status:405,block\"\n"
         );
-        for text in [one, action, chain] {
-            for meta in &loaded(&text).rules.meta {
-                assert_eq!(
-                    (meta.disruptive, meta.status),
-                    (disruptive, status),
-                    "{text}"
-                );
-            }
+        let link = match default {
+            DENY => "501 405 deny",
+            PASS => "501 405 pass",
+            TWO => "402 405 /a% deny",
+            _ if default.starts_with("phase:2") => "405 allow:request",
+            _ => "405",
+        };
+        let loaded = loaded(&chain);
+        assert_eq!(effects(&loaded, 0), expected, "{chain}");
+        assert_eq!(effects(&loaded, 1), link, "{chain}");
+        assert!(loaded.rules.meta[1].block);
+    }
+}
+
+/// A chain that is skipped takes its effects along, and only those.
+#[test]
+fn a_skipped_chain_leaves_no_effect_behind() {
+    let loaded = loaded(
+        "SecDefaultAction \"phase:2,deny,status:501\"\n\
+         SecRule ARGS \"a\" \"id:1,phase:2,block,status:404,chain\"\n\
+         SecRule ARGS \"@nope b\" \"block\"\n\
+         SecRule ARGS \"a\" \"id:2,phase:2,redirect:/%{GEO.a}\"\n\
+         SecRule ARGS \"a\" \"id:3,phase:2,status:405,block\"\n",
+    );
+    assert_eq!(loaded.rules.len(), 1);
+    assert_eq!(loaded.report.skips.len(), 2);
+    assert_eq!(effects(&loaded, 0), "501 405 deny");
+}
+
+/// 3.0.19 loads no rule set with these.
+#[test]
+fn disruptive_actions_that_are_broken() {
+    for (actions, error) in [
+        ("allow:other", "other is not a value for allow"),
+        ("allow:", " is not a value for allow"),
+        ("redirect", "redirect needs a value"),
+        ("deny:x", "deny has no value"),
+        ("status:4o4", "4o4 is not an HTTP status"),
+    ] {
+        for text in [
+            format!("SecRule ARGS \"a\" \"id:1,phase:2,{actions}\"\n"),
+            format!("SecDefaultAction \"phase:2,pass,{actions}\"\n"),
+        ] {
+            let found = fails(&text);
+            assert!(found.contains(error), "{text}{found}");
         }
+    }
+    // This one it loads, and redirects to a line break.
+    let error = fails("SecRule ARGS \"a\" \"id:1,phase:2,redirect:\"\n");
+    assert!(error.contains("is not an address"), "{error}");
+
+    for action in [
+        "deny",
+        "drop",
+        "pass",
+        "allow",
+        "allow:phase",
+        "redirect:/a",
+        "block,deny",
+    ] {
+        let text =
+            format!("SecRule ARGS \"a\" \"id:1,phase:2,chain\"\nSecRule ARGS \"a\" \"{action}\"\n");
+        assert_eq!(
+            fails(&text),
+            "main.conf:2: only the first rule of a chain can have a disruptive action"
+        );
+    }
+}
+
+/// The disruptive defaults are copied for every `block`, so they count for the limit.
+#[test]
+fn the_disruptive_defaults_that_rules_take_have_a_limit() {
+    let text = "SecDefaultAction \"phase:2,deny,drop,pass\"\n\
+                SecRule ARGS \"a\" \"id:1,phase:2,block,block\"\n\
+                SecRule ARGS \"a\" \"id:2,phase:2,deny\"\n\
+                SecRule ARGS \"a\" \"id:3,phase:2,block\"\n";
+    let with = |references| {
+        let first = Source {
+            name: "main.conf".into(),
+            bytes: text.as_bytes().into(),
+        };
+        let limits = Limits {
+            references,
+            ..Limits::default()
+        };
+        load(first, &MemoryLoader::new(), &Support::crs(), &limits)
+    };
+    assert_eq!(with(9).unwrap().rules.len(), 3);
+    assert_eq!(with(8).unwrap_err().line, 4);
+    assert_eq!(with(5).unwrap_err().line, 2);
+}
+
+/// 65536 times 65536 is zero in 32 bits, and must not pass the limit there.
+#[test]
+fn the_limit_of_disruptive_defaults_does_not_wrap() {
+    let many = 1 << 16;
+    let text = format!(
+        "SecDefaultAction \"phase:2,{}pass\"\nSecRule ARGS \"a\" \"{}id:1,phase:2\"\n",
+        "deny,".repeat(many - 1),
+        "block,".repeat(many),
+    );
+    let first = Source {
+        name: "main.conf".into(),
+        bytes: text.into_bytes().into(),
+    };
+    let loaded = load(
+        first,
+        &MemoryLoader::new(),
+        &Support::crs(),
+        &Limits::default(),
+    );
+    assert_eq!(loaded.unwrap_err().line, 2);
+}
+
+/// In any case, never in quotes, and the last one counts for all rules. Compared with
+/// libmodsecurity 3.0.19.
+#[test]
+fn the_mode_of_the_engine() {
+    assert_eq!(loaded("").rules.mode, Mode::DetectionOnly);
+    for (text, mode) in [
+        ("SecRuleEngine On", Mode::On),
+        ("secruleengine on\r\n", Mode::On),
+        ("SecRuleEngine  \tOFF  \n", Mode::Off),
+        ("SecRuleEngine DETECTIONONLY", Mode::DetectionOnly),
+        ("SecRuleEngine \\\n On\n", Mode::On),
+        ("SecRuleEngine On # as it is\n", Mode::On),
+        ("SecRuleEngine On#\n", Mode::On),
+        ("SecRuleEngine Off\nSecRuleEngine On\n", Mode::On),
+        ("SecRuleEngine On\nSecRuleEngine Off\n", Mode::Off),
+    ] {
+        let loaded = loaded(text);
+        assert_eq!(loaded.rules.mode, mode, "{text:?}");
+        assert_eq!(loaded.report.skips, [], "{text:?}");
+        assert_eq!(loaded.report.counts.other, 0, "{text:?}");
+        let lines = text.trim_end().split('\n').filter(|l| l.len() > 4);
+        assert_eq!(
+            loaded.report.counts.sec_rule_engine,
+            lines.count(),
+            "{text:?}"
+        );
+    }
+    for value in ["", "Foo", "Onx", "\"On\"", "'On'", "On Off", "On \"\"", "1"] {
+        let error = fails(&format!("\nSecRuleEngine {value}\n"));
+        assert_eq!(
+            error,
+            "main.conf:2: SecRuleEngine needs On, Off or DetectionOnly, without quotes"
+        );
     }
 }
 
@@ -1035,14 +1247,16 @@ fn a_ctl_takes_the_body_processors_that_libmodsecurity_has() {
 #[test]
 fn a_ctl_of_the_engine_takes_the_values_that_libmodsecurity_has() {
     let rule = |action: &str| format!("SecRule ARGS \"a\" \"id:1,phase:1,pass,ctl:{action}\"\n");
-    for action in [
-        "ruleEngine=On",
-        "RuleEngine=off",
-        "ruleEngine=DETECTIONONLY",
-        "forceRequestBodyVariable=On",
-        "forceRequestBodyVariable=oFF",
+    for (action, effect) in [
+        ("ruleEngine=On", "On pass"),
+        ("RuleEngine=off", "Off pass"),
+        ("ruleEngine=DETECTIONONLY", "DetectionOnly pass"),
+        ("forceRequestBodyVariable=On", "ctl pass"),
+        ("forceRequestBodyVariable=oFF", "ctl pass"),
     ] {
-        assert_eq!(loaded(&rule(action)).report.skips, [], "{action}");
+        let loaded = loaded(&rule(action));
+        assert_eq!(loaded.report.skips, [], "{action}");
+        assert_eq!(effects(&loaded, 0), effect, "{action}");
     }
     // 3.0.19 loads no rule set with these.
     for action in [
@@ -1087,25 +1301,6 @@ fn with(support: &Support, text: &str, loader: &dyn Loader) -> Result<Loaded, Er
         bytes: text.as_bytes().into(),
     };
     load(first, loader, support, &Limits::default())
-}
-
-/// `allow:phase` and `allow:request` cannot be kept for the rules that inherit them.
-#[test]
-fn a_default_allow_with_a_value_is_refused() {
-    let mut support = Support::crs();
-    support.actions.insert(Action::Allow);
-    for value in ["phase", "request", "zzz"] {
-        let text = format!("SecDefaultAction \"phase:2,log,allow:{value}\"\n");
-        let error = with(&support, &text, &MemoryLoader::new()).expect_err(value);
-        assert_eq!(
-            error.to_string(),
-            "main.conf:1: allow in SecDefaultAction is not supported"
-        );
-    }
-    let text = "SecDefaultAction \"phase:2,log,allow\"\n\
-                SecRule ARGS \"a\" \"id:1,phase:2,block\"\n";
-    let loaded = with(&support, text, &MemoryLoader::new()).unwrap();
-    assert_eq!(loaded.rules.meta[0].disruptive, Disruptive::Allow);
 }
 
 /// A backslash in an id list only joins two lines. Elsewhere it would make two ids of one.
@@ -1163,10 +1358,10 @@ fn a_value_is_checked_before_support() {
         let text = format!("SecRule ARGS \"a\" \"id:1,phase:2,{action}\"\n");
         assert_eq!(fails(&text), format!("main.conf:1: {message}"));
     }
-    let loaded = loaded("SecRule ARGS \"a\" \"id:1,phase:2,allow:zzz\"\n");
+    let loaded = loaded("SecRule ARGS \"a\" \"id:1,phase:2,exec:zzz\"\n");
     assert_eq!(
         reports(&loaded),
-        ["main.conf:1: rule 1 skipped: action allow is not supported"]
+        ["main.conf:1: rule 1 skipped: action exec is not supported"]
     );
 }
 
@@ -1393,7 +1588,7 @@ fn no_name_is_lost_with_everything_supported() {
         );
         let loaded = accepted(&text);
         let effects = loaded.rules.effects.get(loaded.rules.links[0].effects);
-        assert!(matches!(effects, [Effect::Ctl(_)]), "{text}{effects:?}");
+        assert!(matches!(effects, [Effect::Ctl(_), _]), "{text}{effects:?}");
     }
     for phase in 1..=5 {
         let loaded = accepted(&format!("SecAction \"id:1,phase:{phase},pass\"\n"));
@@ -1423,6 +1618,7 @@ fn no_action_is_lost_with_everything_supported() {
             | Action::NoLog
             | Action::Pass => name.to_owned(),
             Action::Status => format!("{name}:418"),
+            Action::Allow => format!("{name}:phase"),
             Action::Severity => format!("{name}:2"),
             Action::T => format!("{name}:trim"),
             Action::SetVar => format!("{name}:tx.a=b"),
@@ -1444,13 +1640,16 @@ fn no_action_is_lost_with_everything_supported() {
             Action::NoAuditLog => !meta.log && !meta.audit_log,
             Action::Log => meta.log,
             Action::NoLog => !meta.log,
-            Action::Block | Action::Pass => meta.disruptive == Disruptive::Pass,
-            Action::Deny => meta.disruptive == Disruptive::Deny,
-            Action::Drop => meta.disruptive == Disruptive::Drop,
+            Action::Block => meta.block && effects.is_empty(),
+            Action::Pass => effects == [Effect::Disrupt(Disruptive::Pass)],
+            Action::Deny => effects == [Effect::Disrupt(Disruptive::Deny)],
+            Action::Drop => effects == [Effect::Disrupt(Disruptive::Drop)],
+            Action::Allow => effects == [Effect::Disrupt(Disruptive::Allow(Allow::Phase))],
+            Action::Redirect => matches!(effects, [Effect::Disrupt(Disruptive::Redirect(_))]),
             Action::Capture => link.capture,
             Action::MultiMatch => link.multi_match,
             Action::Chain => rules.rule(0).len() == 2,
-            Action::Status => meta.status == Some(418),
+            Action::Status => effects == [Effect::Status(418)],
             Action::Severity => meta.severity == Some(Severity::Critical),
             Action::Msg => meta.msg.is_some(),
             Action::LogData => meta.logdata.is_some(),
@@ -1476,6 +1675,7 @@ fn no_default_action_is_lost_with_everything_supported() {
             // The phase of the defaults, and what a rule gets without them.
             Action::Phase | Action::Pass => continue,
             _ if action == Action::Status => format!("{name}:418"),
+            Action::Allow => format!("{name}:phase"),
             Action::T => format!("{name}:trim"),
             Action::AuditLog
             | Action::Block
@@ -1504,17 +1704,24 @@ fn no_default_action_is_lost_with_everything_supported() {
             continue;
         }
         let (link, meta) = (&loaded.rules.links[0], loaded.rules.meta[0]);
+        let pass = Effect::Disrupt(Disruptive::Pass);
+        let effects = loaded.rules.effects.get(link.effects);
+        let second = |action| effects == [pass, Effect::Disrupt(action)];
         let kept = match action {
             // `block` beside `pass` does nothing, and the rules log without being told.
-            Action::Block => meta.disruptive == Disruptive::Pass,
+            Action::Block => effects == [pass],
             Action::Log => meta.log,
             Action::NoLog => !meta.log,
             Action::AuditLog => meta.log,
             Action::NoAuditLog => !meta.log,
-            Action::Status => meta.status == Some(418),
-            Action::Deny => meta.disruptive == Disruptive::Deny,
-            Action::Drop => meta.disruptive == Disruptive::Drop,
-            Action::Allow => meta.disruptive == Disruptive::Allow,
+            Action::Status => effects == [Effect::Status(418), pass],
+            Action::Deny => second(Disruptive::Deny),
+            Action::Drop => second(Disruptive::Drop),
+            Action::Allow => second(Disruptive::Allow(Allow::Phase)),
+            Action::Redirect => matches!(
+                effects,
+                [first, Effect::Disrupt(Disruptive::Redirect(_))] if *first == pass
+            ),
             Action::T => loaded.rules.transforms.get(link.transforms) == [Transform::Trim],
             _ => false,
         };
@@ -1579,10 +1786,10 @@ fn a_file_name_in_a_message_has_no_control_characters() {
     };
     let error = load_text("Bogus\n").expect_err("unknown directive");
     assert!(error.to_string().starts_with("m n:1: "), "{error}");
-    let loaded = load_text("SecRuleEngine On\n").unwrap();
+    let loaded = load_text("SecAuditEngine On\n").unwrap();
     assert_eq!(
         reports(&loaded),
-        ["m n:1: skipped: directive SecRuleEngine is not supported"]
+        ["m n:1: skipped: directive SecAuditEngine is not supported"]
     );
 }
 

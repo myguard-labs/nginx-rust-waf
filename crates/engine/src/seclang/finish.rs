@@ -191,6 +191,7 @@ pub(crate) fn finish(mut builder: Builder<'_, '_>) -> Result<Loaded, Error> {
     report_unused(&mut builder, unused);
     let files = builder.files.iter();
     let rules = RuleSet {
+        mode: builder.mode,
         starts: order.starts,
         phase_ends: order.phase_ends,
         links: links.into(),

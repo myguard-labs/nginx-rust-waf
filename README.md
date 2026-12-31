@@ -49,7 +49,8 @@ http {
 Both directives are allowed in `http`, `server` and `location`, and a level
 inherits what it does not set. `nginx -t` fails when a rules file is missing or
 has broken syntax, and when `waf on` has no rules. A rule that is not supported
-is skipped with a warning.
+is skipped with a warning. Requests are not refused yet: `SecRuleEngine On`
+only detects, with a warning, and `SecRuleEngine Off` stops the inspection.
 
 A rule that matches gives a line `waf: rule matched [id "..."] ...` in the error
 log. Set `error_log` to level `warn` or lower, or nginx leaves those lines out.

@@ -82,7 +82,9 @@ pub struct Data {
     pub bytes: Box<[u8]>,
 }
 
-/// Something a link does when it matches, in the order as written.
+/// Something a link does when it matches, in the order in which it runs: first the status of
+/// `SecDefaultAction`, then its own actions as written, and last its disruptive action.
+/// `block` was replaced by the disruptive actions of `SecDefaultAction`, all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Effect {
     SetVar {
@@ -90,6 +92,11 @@ pub enum Effect {
         value: Assign,
     },
     Ctl(Ctl),
+    /// `status`: for this rule or a later one that refuses the request. It counts in every
+    /// [`Mode`].
+    Status(u16),
+    /// Counts only when the mode is [`Mode::On`] at this place in the list.
+    Disrupt(Disruptive),
     /// An action that only the table of the caller allows.
     Other {
         action: Action,
@@ -131,9 +138,8 @@ pub enum Ctl {
         target: Target,
     },
     BodyProcessor(BodyProcessor),
-    /// `ruleEngine`: false for `Off`, after which no later phase runs. `On` and
-    /// `DetectionOnly` are true.
-    RuleEngine(bool),
+    /// `ruleEngine`: for the rest of the request. After `Off` no later phase runs.
+    RuleEngine(Mode),
     /// An option that only the table of the caller allows.
     Other {
         name: CtlName,
@@ -168,15 +174,51 @@ pub struct Link {
     pub multi_match: bool,
 }
 
-/// What a rule wants to do with the request. `block` was replaced by the default action.
+/// `SecRuleEngine`
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
+    On,
+    /// The rules run and report, and none refuses a request. Also without `SecRuleEngine`.
+    #[default]
+    DetectionOnly,
+    Off,
+}
+
+impl Mode {
+    /// In any case, as in the rules.
+    pub(crate) fn from_name(name: &[u8]) -> Option<Self> {
+        [
+            ("On", Self::On),
+            ("DetectionOnly", Self::DetectionOnly),
+            ("Off", Self::Off),
+        ]
+        .iter()
+        .find(|(known, _)| name.eq_ignore_ascii_case(known.as_bytes()))
+        .map(|&(_, mode)| mode)
+    }
+}
+
+/// What a rule wants to do with the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Disruptive {
+    /// Goes on, and forgets the status and the redirect that were set before.
     Pass,
     Deny,
     Drop,
-    Allow,
-    Redirect,
-    Proxy,
+    Allow(Allow),
+    /// The address. A macro can put any byte of the request in it, CR and LF too.
+    Redirect(Id<Text>),
+}
+
+/// What `allow` leaves out. The logging phase always runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Allow {
+    /// `allow`: the rest of this phase, and every later one.
+    All,
+    /// `allow:request`: the rest of phases 1 and 2.
+    Request,
+    /// `allow:phase`: the rest of this phase.
+    Phase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -206,15 +248,17 @@ pub struct Meta {
     /// Index in `RuleSet::files`.
     pub file: u32,
     pub line: u32,
-    pub status: Option<u16>,
     pub severity: Option<Severity>,
-    pub disruptive: Disruptive,
+    /// `block` was used. A `SecAction` with it reports without a `msg` and with `nolog` too.
+    pub block: bool,
     pub log: bool,
     pub audit_log: bool,
 }
 
 #[derive(Debug)]
 pub struct RuleSet {
+    /// The last `SecRuleEngine`.
+    pub mode: Mode,
     /// First link of every rule, in the order in which they run, and the number of links at
     /// the end.
     pub(crate) starts: Box<[u32]>,
@@ -250,6 +294,23 @@ impl RuleSet {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// For a caller that cannot refuse a request: every `On` becomes `DetectionOnly`, the one
+    /// of `SecRuleEngine` and those of `ctl:ruleEngine`. Without it a rule that refuses would
+    /// end the inspection. True when there was one.
+    pub fn detection_only(&mut self) -> bool {
+        let mut on = self.mode == Mode::On;
+        if on {
+            self.mode = Mode::DetectionOnly;
+        }
+        for effect in self.effects.items_mut() {
+            if *effect == Effect::Ctl(Ctl::RuleEngine(Mode::On)) {
+                *effect = Effect::Ctl(Ctl::RuleEngine(Mode::DetectionOnly));
+                on = true;
+            }
+        }
+        on
     }
 
     /// The rules of a phase, 1 to 5. Other phases have none.
