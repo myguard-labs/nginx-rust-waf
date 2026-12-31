@@ -86,3 +86,13 @@ fn lines_of_matches_cannot_push_out_the_lines_about_what_was_not_inspected() {
     fill(&mut rate, 8);
     assert_eq!(rate.line(8, true), DROP);
 }
+
+#[test]
+fn kept_lines_use_the_ordinary_allowance_too() {
+    let mut rate = Rate::NEW;
+    for line in 0..MAX_KEPT_LINES_PER_SECOND + MAX_LINES_PER_SECOND {
+        assert_eq!(rate.line(7, true), WRITE, "line {line}");
+    }
+    assert_eq!(rate.line(7, true), DROP);
+    assert_eq!(rate.take(), 1);
+}
