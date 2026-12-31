@@ -6,11 +6,12 @@ An experimental Rust web application firewall for nginx. The goal is to run the
 OWASP Core Rule Set (CRS) on our own SecLang engine, without requiring
 libmodsecurity or Coraza at runtime.
 
-**The module only detects: it blocks nothing.** With `waf on` it runs the rules on the
-line and the headers of each request and logs what matches. Request bodies are
-not inspected yet. Keep your existing protection in place. The professor awards
-marks for a library that loads, for reading the rules and for noticing an attack.
-The rest are for doing something about it.
+**The module only detects: a match blocks nothing.** With `waf on` it runs the rules on the
+line, the headers and the body of each request and logs what matches. A large body is
+[not inspected in full](docs/technical.md#request-bodies), and nginx answers a chunked
+one over `client_max_body_size` with status 413. Keep your existing protection in place.
+The professor awards marks for a library that loads, for reading the rules and for
+noticing an attack. The rest are for doing something about it.
 
 ## Run the lab
 
@@ -74,8 +75,8 @@ git config core.hooksPath .githooks
 
 ## Where this is going
 
-First comes the inspection of request bodies. Then come CRS regression results
-and a comparison with libmodsecurity using the same rules and traffic. An audit
+Next come CRS regression results through the module and a comparison with
+libmodsecurity using the same rules and traffic. An audit
 comes before any request blocking. Bring measurements to the viva.
 
 The [technical guide](docs/technical.md) covers the crate boundary, nginx ABI,

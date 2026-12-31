@@ -321,7 +321,7 @@ fn key_names_have_one_number_in_any_case() {
         assert_eq!(number(name), Some(host.index() as u32));
     }
     assert!(number(&long.to_uppercase()).is_some());
-    let TxName::Fixed(score) = program.effects(0).setvars[0].0 else {
+    let TxName::Fixed(score, _) = program.effects(0).setvars[0].0 else {
         panic!("not a fixed name");
     };
     assert_eq!(number("SCORE"), Some(score.index() as u32));
@@ -505,12 +505,12 @@ fn every_loaded_crs_rule_is_compiled() {
             .map(|rule| rules.rule(rule).len())
             .sum::<usize>()
     };
-    assert_eq!([links(1), links(2)], [216, 330]);
+    assert_eq!([links(1), links(2)], [219, 330]);
     let mut lengths = [0; 5];
     for rule in 0..rules.len() {
         lengths[rules.rule(rule).len() - 1] += 1;
     }
-    assert_eq!(lengths, [425, 36, 12, 2, 1]);
+    assert_eq!(lengths, [426, 37, 12, 2, 1]);
 }
 
 #[test]
@@ -531,39 +531,39 @@ fn the_crs_operators_and_steps_are_as_counted() {
         }
     }
     let named = [
-        (Op::Rx, 283),
+        (Op::Rx, 285),
         (Op::Lt, 123),
         (Op::Eq, 48),
         (Op::Ge, 19),
         (Op::Gt, 15),
         (Op::PmFromFile, 11),
-        (Op::Within, 8),
+        (Op::Within, 9),
         (Op::Streq, 7),
         (Op::ValidateByteRange, 6),
     ];
     for (op, count) in named {
         assert_eq!(operators[&op], count, "@{}", op.name());
     }
-    assert_eq!(operators.values().sum::<usize>(), 541);
-    assert_eq!(negated, 38);
+    assert_eq!(operators.values().sum::<usize>(), 544);
+    assert_eq!(negated, 40);
     let expected = [
         (Op::EndsWith, 2),
         (Op::Ge, 2),
         (Op::Gt, 6),
         (Op::Lt, 3),
         (Op::Streq, 2),
-        (Op::Within, 7),
+        (Op::Within, 8),
     ];
     assert_eq!(late, BTreeMap::from(expected));
 
-    let plain = (0..546).filter(|&link| program.path(link).is_empty());
-    assert_eq!(plain.count(), 362);
-    let chains: BTreeSet<_> = (0..546).map(|link| program.path(link)).collect();
+    let plain = (0..549).filter(|&link| program.path(link).is_empty());
+    assert_eq!(plain.count(), 364);
+    let chains: BTreeSet<_> = (0..549).map(|link| program.path(link)).collect();
     let chains = chains.iter().filter(|path| !path.is_empty());
     assert_eq!(chains.clone().count(), 37);
     // Over all links, the steps that the tree saves a value from repeating.
-    let all: usize = (0..546).map(|link| program.path(link).len()).sum();
-    assert_eq!(all, 376);
+    let all: usize = (0..549).map(|link| program.path(link).len()).sum();
+    assert_eq!(all, 377);
     assert_eq!(program.steps().len(), 51);
     // A node comes after its parent, and each link's nodes spell its own chain.
     for (number, step) in (1..).zip(program.steps()) {
@@ -592,7 +592,7 @@ fn the_crs_effects_and_keys_are_as_counted() {
     // Add with a macro, add a number, set, unset; names with a macro.
     let mut assigned = [0; 4];
     let (mut dynamic, mut places) = (0, [0; 3]);
-    let (mut ctls, mut captures, mut multi, mut skips) = ([0; 4], 0, 0, 0);
+    let (mut ctls, mut captures, mut multi, mut skips) = ([0; 5], 0, 0, 0);
     for rule in 0..rules.len() {
         let links = rules.rule(rule);
         for link in links.clone() {
@@ -621,6 +621,7 @@ fn the_crs_effects_and_keys_are_as_counted() {
                     Ctl::RemoveRules(_) => 1,
                     Ctl::RemoveTarget { .. } => 2,
                     Ctl::Other { .. } => 3,
+                    Ctl::RuleEngine(_) => 4,
                 }] += 1;
             }
             let plan = &rules.links[link];
@@ -629,12 +630,12 @@ fn the_crs_effects_and_keys_are_as_counted() {
             skips += usize::from(plan.skip_to.is_some());
         }
     }
-    assert_eq!(assigned, [520, 6, 89, 0]);
+    assert_eq!(assigned, [521, 6, 90, 0]);
     assert_eq!(dynamic, 10);
-    assert_eq!(places, [19, 3, 67]);
-    // ruleRemoveById, and ruleRemoveByTag as the same effect.
-    assert_eq!(ctls, [3, 2, 1, 0]);
-    assert_eq!((captures, multi, skips), (224, 8, 122));
+    assert_eq!(places, [20, 3, 68]);
+    // ruleRemoveById, and ruleRemoveByTag as the same effect; forceRequestBodyVariable twice.
+    assert_eq!(ctls, [3, 2, 1, 2, 0]);
+    assert_eq!((captures, multi, skips), (225, 8, 122));
 
     let (mut targets, mut counts, mut tx_regex) = (BTreeMap::new(), BTreeMap::new(), 0);
     let (mut exclusions, mut headers_by_key) = (BTreeMap::new(), 0);
@@ -670,10 +671,10 @@ fn the_crs_effects_and_keys_are_as_counted() {
         (Var::Xml, 356),
         (Var::Args, 193),
         (Var::ArgsNames, 189),
-        (Var::Tx, 175),
+        (Var::Tx, 176),
         (Var::RequestCookies, 168),
         (Var::RequestCookiesNames, 167),
-        (Var::RequestHeaders, 123),
+        (Var::RequestHeaders, 124),
         (Var::RequestFilename, 91),
         (Var::RequestBody, 19),
         (Var::MatchedVars, 13),
@@ -682,8 +683,8 @@ fn the_crs_effects_and_keys_are_as_counted() {
     for (var, count) in named {
         assert_eq!(targets[&var], count, "{}", var.name());
     }
-    assert_eq!(targets.values().sum::<usize>(), 1558);
-    assert_eq!(headers_by_key, 94);
+    assert_eq!(targets.values().sum::<usize>(), 1561);
+    assert_eq!(headers_by_key, 95);
     assert_eq!(tx_regex, 17);
     assert_eq!(counts.values().sum::<usize>(), 50);
     assert_eq!((counts[&Var::Tx], counts[&Var::RequestHeaders]), (29, 17));
@@ -713,7 +714,7 @@ fn the_crs_log_macros_are_as_counted() {
         }
     }
     let tx = |key: &str| ("TX", Some(key.as_bytes().to_vec()));
-    assert_eq!(macros[&("MATCHED_VAR", None)], 269);
+    assert_eq!(macros[&("MATCHED_VAR", None)], 270);
     assert_eq!(macros[&("MATCHED_VAR_NAME", None)], 228);
     assert_eq!(
         [macros[&tx("0")], macros[&tx("1")], macros[&tx("2")]],

@@ -3,8 +3,8 @@
 [![CI][ci-badge]][ci-workflow] [![CodeQL][codeql-badge]][codeql-workflow]
 
 The module reads its directives, loads the rules they name and runs them on the
-line and the headers of each request. It detects only: a match is a line in the
-error log, and nginx serves the request. Request bodies are not inspected yet. If
+line, the headers and the body of each request. It detects only: a match is a line in the
+error log, and nginx serves the request. If
 your practical report says it stopped an attack, bring a chair. We may be here
 some time.
 
@@ -62,11 +62,17 @@ bench gets detention.
   phases 1 and 2 on one request, in the order of libmodsecurity 3.0.19, and
   reports which ones matched. It stops no request. Work over a limit is left
   out and sets a flag. Rule and target exclusions, also those of `ctl`, hold
-  for one request. The caller can give the engine extra checks for a phase:
+  for one request. After `ctl:ruleEngine=Off` the rules of the running phase go
+  on and are reported, as in 3.0.19; phase 2 does not run, the body is not read
+  and no extra check runs. `On` and `DetectionOnly` both mean go on and report,
+  because the engine only detects. `ctl:forceRequestBodyVariable` is accepted
+  and changes nothing, as in 3.0.19: `REQUEST_BODY` holds the body for every
+  body processor. The caller can give the engine extra checks for a phase:
   they read the values of a request after its rules and report findings, which
   are kept apart from the rule matches and cannot change them.
 - [`transform`](../crates/engine/src/transform/mod.rs) has the transformations
-  of the CRS (`t:`).
+  of the CRS (`t:`). The code page that `SecUnicodeMapFile` names is read when the
+  rules load, and `urlDecodeUni` uses it for `%uHHHH` in all of them.
 - [`tx`](../crates/engine/src/tx/mod.rs) keeps the TX variables of a request:
   `setvar`, captures and `%{...}` macros. It follows libmodsecurity 3.0.19,
   except that a sum outside the range of a 32-bit integer stops at its end and
@@ -104,11 +110,9 @@ internal redirect or for an error page, and never for a subrequest. A request
 that `return` or a redirect of `rewrite` answers never gets to that phase and is
 not inspected.
 
-The rules of phase 1 and then those of phase 2 run, on the request line and the
-headers as the client sent them. The body is not read yet: phase 2 runs because
-most rules on the query are there. A request with a body gets the line
-`waf: the request body is not inspected yet`, and rules that read nothing but the
-error of the body (`REQBODY_ERROR`, `REQBODY_ERROR_MSG`) are not logged for it.
+The rules of phase 1 run on the request line and the headers as the client sent
+them. Then nginx reads the body and the rules of phase 2 run. Phase 2 runs for a
+request without a body too, because most rules on the query are there.
 
 `REMOTE_ADDR` is the client address that nginx has at that point. A
 `set_real_ip_from` in `http` or `server` has changed it by then, one that is only in
@@ -137,6 +141,37 @@ waf: rule matched [id "942100"] [msg "..."] [data "..."] [uri "/page?q=..."]
 
 When the module fails on a request, by a panic too, nginx serves the request and
 logs `waf: not inspected: <reason>` at level `error`.
+
+### Request bodies
+
+The whole body is read before `allow`, `deny` or `auth_request` decide, up to
+`client_max_body_size`, and before the backend gets it, also with
+`proxy_request_buffering off`. Streaming in both directions, as gRPC does, needs
+`waf off`. A chunked body over `client_max_body_size` gets status 413, also where nginx
+would throw the body away.
+
+A body that nginx has already thrown away is not inspected: nobody gets it. That can
+happen when a location with `waf off` serves a file, and its error page has `waf on`. Nor
+is a body inspected of which nginx has only a part, because a location with `waf off` and
+`proxy_request_buffering off` failed before the rest came and its error page has
+`waf on`.
+
+For a `PUT` in a location without a handler like `proxy_pass`, nginx always puts the body
+in a temporary file, because the dav module needs that. A body in a temporary file is read
+from that file. When it cannot be read, the request goes on, the rules of phase 2
+run without the body and the log says `waf: the body is not inspected: <reason>`. For
+a body that the rules did not get whole, rules that read nothing but the error of the
+body are not logged.
+
+The limits, as in libmodsecurity 3.0.19 with its recommended configuration:
+
+- Only the first 13107200 bytes of a body are read. A multipart body over that has
+  no end, and none of its parts is given to the rules.
+- A form, JSON or XML body over 131072 bytes is not parsed, so its arguments are
+  not given to the rules. `REQBODY_ERROR` is then 1.
+
+In both cases the flag `waf_inbound_data_error` is set and logged. An attack in
+such a body can go unnoticed; the flag is what tells you.
 
 ## What nginx loads
 
@@ -189,9 +224,7 @@ and with the CRS, also with a module that panics and one that gets no memory.
 
 The [live test](../ci/module-live-test.sh), `ci/run.sh live-test`, checks the answer
 and the rule ids in the log for redirects, error pages, access rules, subrequests,
-HTTP/2, keep-alive, concurrent requests, bodies and a reload. Its list `SILENT` names
-the attacks in a body that are not noticed yet. One that is noticed while it is on
-the list fails the test.
+HTTP/2, keep-alive, concurrent requests, bodies and a reload.
 
 The [leak test](../ci/module-leak-test.sh), `ci/run.sh module-leak-test`, loads the
 probe of nginx-module-testkit beside the module. The testkit is fetched at the commit
@@ -246,7 +279,7 @@ publishes no input.
 ## The detection-only prototype
 
 The engine loads SecLang configuration and evaluates it on one request at a time.
-The module gives it the request line and the headers, and will give it the body. The
+The module gives it the request line, the headers and the body. The
 prototype covers request phases 1 and 2, logs what rules match, and leaves each
 request flowing. Response inspection is later work.
 

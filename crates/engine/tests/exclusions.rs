@@ -416,3 +416,45 @@ SecRule TX:waf_events_limit|TX:waf_text_limit "@streq 1" "id:2,phase:2,pass,nolo
         assert!(transaction.has(flag), "{flag:?}");
     }
 }
+
+/// `ctl:ruleEngine=Off` in the phase that the request names; `Off` set in phase 1 is used
+/// in phase 2. The rules of the phase that set it run on, as in the vectors.
+const SWITCH: &str = r#"SecRule ARGS:off "@streq headers" "id:1,phase:1,pass,nolog,ctl:ruleEngine=Off"
+SecRule ARGS:off "@streq body" "id:2,phase:2,pass,nolog,ctl:ruleEngine=Off"
+SecRule ARGS:off "@streq detect" "id:3,phase:1,pass,nolog,ctl:ruleEngine=DetectionOnly"
+SecRule REQUEST_METHOD "@streq GET" "id:4,phase:1,pass,log,setvar:tx.n=+1"
+SecRule REQUEST_METHOD "@streq GET" "id:5,phase:2,pass,log,setvar:tx.m=+1""#;
+
+#[test]
+fn an_engine_that_is_off_runs_no_check_and_reads_no_body() {
+    let checks = Checks {
+        headers: vec![Box::new(Say(&["one"]))],
+        body: vec![Box::new(Say(&["two"]))],
+    };
+    let engine = checked(SWITCH, checks, Limits::default());
+    let both = [finding(1, 0, "one"), finding(2, 0, "two")];
+    // Multipart without a boundary, so that reading it would be seen.
+    let broken = [("Content-Type", "multipart/form-data")];
+    let ask = |off: &str| run(&engine, &format!("/?off={off}"), &[FORM], "a=%zz");
+
+    let on = ask("no");
+    assert_eq!(result(&on), expected(&[4, 5], Some("1"), Some("1")));
+    assert_eq!(on.findings(), both);
+    assert_eq!(result(&ask("detect")), result(&on));
+    assert_eq!(ask("detect").findings(), both);
+
+    let headers = ask("headers");
+    assert_eq!(result(&headers), expected(&[4], Some("1"), None));
+    assert!(headers.findings().is_empty());
+
+    let body = ask("body");
+    assert_eq!(result(&body), expected(&[4, 5], Some("1"), Some("1")));
+    assert_eq!(body.findings(), [finding(1, 0, "one")]);
+
+    let read = run(&engine, "/?off=no", &broken, "{");
+    assert!(read.has(Flag::BodyError));
+    // Nothing of the request before stays.
+    let unread = run(&engine, "/?off=headers", &broken, "{");
+    assert!(!unread.has(Flag::BodyError));
+    assert_eq!(result(&ask("no")), result(&on));
+}

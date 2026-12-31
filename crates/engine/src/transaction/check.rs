@@ -3,7 +3,8 @@
 
 //! Extra checks: code of the caller that looks at the values of a request after the
 //! rules of a phase. A check reports findings. It cannot change TX or what a rule does,
-//! and `ctl` removes nothing from what it sees.
+//! and `ctl` removes nothing from what it sees. After `ctl:ruleEngine=Off` no check runs,
+//! also not the one of the phase that set it.
 
 use std::fmt;
 

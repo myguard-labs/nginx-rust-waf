@@ -40,6 +40,26 @@ stop_nginx() {
     kill -KILL "$pid" 2>/dev/null || true
     return 1
 }
+# fds: open descriptors of all workers.
+fds() {
+    local pid pids total=0
+    read -ra pids <<<"$(cat "/proc/$(cat "$WORK/nginx.pid")/task/"*/children)"
+    for pid in "${pids[@]}"; do
+        total=$((total + $(find "/proc/$pid/fd" -mindepth 1 | wc -l)))
+    done
+    echo "$total"
+}
+# settled_fds <count>: waits for this many, prints what there is.
+settled_fds() {
+    local now=0
+    for _ in {1..100}; do
+        now="$(fds)"
+        [ "$now" -ne "$1" ] || break
+        sleep 0.1
+    done
+    echo "$now"
+}
+
 cleanup() {
     stop_nginx || true
     rm -rf "${WORK:?}"

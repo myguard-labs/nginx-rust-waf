@@ -8,10 +8,12 @@
 //! is live for the call. What they make belongs to the pool of the configuration cycle, and
 //! goes with it: after a reload, and when the configuration has an error further on.
 
+mod body;
 mod conf;
 mod disk;
 mod event;
 mod handler;
+mod request;
 mod request_line;
 mod text;
 
@@ -22,18 +24,20 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use nginx_sys::{
     NGX_ALIGNMENT, NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_ERROR, NGX_HTTP_LOC_CONF,
     NGX_HTTP_LOC_CONF_OFFSET, NGX_HTTP_MAIN_CONF, NGX_HTTP_MODULE, NGX_HTTP_SRV_CONF,
-    NGX_LOG_EMERG, NGX_LOG_WARN, NGX_OK, ngx_command_t, ngx_conf_full_name, ngx_conf_t,
-    ngx_http_get_variable_index, ngx_http_module_t, ngx_int_t, ngx_module_t, ngx_pool_cleanup_add,
-    ngx_pool_t, ngx_str_t, ngx_uint_t,
+    NGX_LOG_EMERG, NGX_LOG_WARN, NGX_OK, ngx_array_push, ngx_command_t, ngx_conf_full_name,
+    ngx_conf_t, ngx_http_get_variable_index, ngx_http_handler_pt, ngx_http_module_t, ngx_int_t,
+    ngx_module_t, ngx_pool_cleanup_add, ngx_pool_t, ngx_str_t, ngx_uint_t,
 };
 use ngx::core::{NGX_CONF_ERROR, NGX_CONF_OK};
-use ngx::http::{HttpModule, HttpModuleLocationConf, HttpModuleMainConf, add_phase_handler};
+use ngx::http::{
+    HttpModule, HttpModuleLocationConf, HttpModuleMainConf, HttpPhase, NgxHttpCoreModule,
+};
 use ngx::{ngx_conf_log_error, ngx_log_error, ngx_string};
 
 use conf::{Location, RuleFiles, Switch};
 use text::shown;
 
-/// Says which configuration types belong to this module, and has its request handler.
+/// Says which configuration types belong to this module.
 struct Module;
 
 /// The configuration of the `http` block.
@@ -155,7 +159,8 @@ unsafe fn conf_log(cf: *mut ngx_conf_t, level: ngx_uint_t, text: &str) {
 ///
 /// # Safety
 ///
-/// `pool` is live, and is the pool of a configuration cycle that loaded this module.
+/// `pool` is live, and is the pool of a configuration cycle that loaded this module, or of a
+/// request in such a cycle.
 unsafe fn in_pool<T>(pool: *mut ngx_pool_t, value: T) -> *mut c_void {
     const { assert!(size_of::<T>() > 0 && align_of::<T>() <= NGX_ALIGNMENT) };
     // SAFETY: the pool is live. nginx returns null, or a record with `data` pointing at
@@ -202,7 +207,14 @@ unsafe extern "C" fn postconfiguration(cf: *mut ngx_conf_t) -> ngx_int_t {
         // Negative is NGX_ERROR.
         let index = ngx_uint_t::try_from(index).ok()?;
         Module::main_conf_mut(cf)?.request_id = index;
-        add_phase_handler::<Module>(cf).ok()
+        let core = NgxHttpCoreModule::main_conf_mut(cf)?;
+        let handlers = &mut core.phases[HttpPhase::Preaccess as usize].handlers;
+        // SAFETY: nginx made this array for elements of this type. It returns null, or a new
+        // one at the end.
+        unsafe {
+            let place = ngx_array_push(handlers).cast::<ngx_http_handler_pt>();
+            (!place.is_null()).then(|| place.write(Some(handler::preaccess)))
+        }
     };
     let done = contained(body).flatten().is_some();
     if done { NGX_OK as _ } else { NGX_ERROR as _ }
