@@ -4,8 +4,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/engine", "crates/module"]
-# Its own workspace: it needs a nightly Rust, see fuzz/Cargo.toml.
-exclude = ["fuzz"]
+# fuzz/ and the comparison benchmark are workspaces of their own: fuzz needs a
+# nightly Rust (fuzz/Cargo.toml), for the benchmark see bench/run.sh.
+exclude = ["bench", "fuzz"]
 
 [workspace.package]
 version = "0.1.0"
