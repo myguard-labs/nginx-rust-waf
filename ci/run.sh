@@ -11,8 +11,8 @@
 # selftest-fuzz, cross-engine, nginx, nginx-werror, analyze, clippy, build, symbols, load,
 # module-test, module-leak-test, live-test. Not run without their name: module-asan-test, fuzz, unit-i686, coverage,
 # regression, nginx-pin.
-# regression runs the CRS regression cases against libmodsecurity and against our engine
-# (ci/regression).
+# regression runs the CRS regression cases against libmodsecurity and against our engine,
+# and compares what each of them refuses (ci/regression).
 # unit, unit-i686, coverage, module-test, module-leak-test and live-test fetch the pinned
 # CRS and set WAF_CRS_DIR to it.
 # WAF_CC=clang builds nginx and the module with that compiler, in directories of their own.
@@ -177,6 +177,8 @@ stage_regression() {
     ./ci/regression/run.sh
     REGRESSION_ENGINE="$engine" EXPECTED=ci/regression/expected-waf-engine.txt \
         ./ci/regression/run.sh
+    REGRESSION_ENGINE="$engine" EXPECTED=ci/regression/expected-decisions.txt \
+        ./ci/regression/run.sh decisions
 }
 
 # A report, never a gate on a percentage.

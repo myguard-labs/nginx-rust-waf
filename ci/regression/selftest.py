@@ -19,6 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import decisions
 import run
 
 ENGINE = r'''
@@ -68,6 +69,83 @@ def tree(root, extra_header=""):
     (root / "tests" / "regression" / "nginx-overrides.yaml").write_text(
         "test_overrides:\n  - rule_id: 100\n    test_ids: [2]\n"
         "    output: {log: {no_expect_ids: [100]}}\n")
+
+
+# Refuses what has a header X-Deny, and says so differently when the rules file has the
+# argument "loose" and the request X-Loose.
+DECIDER = r'''
+import sys
+for line in sys.stdin:
+    f = [b"" if x == "-" else bytes.fromhex(x) for x in line.split()]
+    h = dict(zip(f[4::2], f[5::2]))
+    deny = b"X-Deny" in h and not (sys.argv[1] == "loose" and b"X-Loose" in h)
+    print("ids=- decision=" + ("2:403:949110:!" if deny else "-") + " scores=-", flush=True)
+'''
+
+
+def vectors(path, header):
+    path.write_text("# c\ncase a\nkind attack\nrequest GET / 1.1\nheader X-Deny 1\n"
+                    f"case b\nkind ordinary\nrequest POST /x 1.1\nheader Host a b\n{header}"
+                    "body a\\r\\n\n")
+
+
+def check_decisions(work, check):
+    """decisions.py on its own made-up tree."""
+    crs = work / "decisions"
+    tree(crs, ', X-Deny: "1", X-Loose: "1"')
+    script = work / "decider.py"
+    script.write_text(DECIDER)
+    strict, loose = (shlex.join([sys.executable, str(script), mode])
+                     for mode in ("strict", "loose"))
+    ordinary, expected = work / "ordinary.tv", work / "decisions.txt"
+    vectors(ordinary, "")
+
+    def decide(ours, *more):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = decisions.main(["--crs", str(crs), "--engine", ours, "--reference", strict,
+                                   "--ordinary", str(ordinary), "--expected", str(expected),
+                                   *more])
+        return code, out.getvalue()
+
+    packed = "import sys\nfor _ in sys.stdin: print('decision=1:302:2:6c,61*3,6d', flush=True)"
+    answered = decisions.ask_all([sys.executable, "-c", packed], {"a": b"-\n"}, 30)["a"]
+    check("redirect address is compared unpacked", (0, answered), 0, "1:302:2:6c6161616d")
+    check("empty redirect address", (0, repr(decisions.plain("1:302:2:-"))), 0, "'1:302:2:'")
+    for what, reply in (("empty decision", "decision="),
+                        ("repeat count zero", "decision=1:302:2:61*0"),
+                        ("address too long", "decision=1:302:2:61*9999999")):
+        bad = f"import sys\nfor _ in sys.stdin: print('{reply}', flush=True)"
+        try:
+            decisions.ask_all([sys.executable, "-c", bad], {"a": b"-\n"}, 30)
+            refusal = (0, "accepted")
+        except RuntimeError as error:
+            refusal = (1, str(error))
+        check(what, refusal, 1, f"engine answered '{reply}'")
+    check("ordinary request is read",
+          (0, repr(decisions.ordinary_requests(ordinary))), 0, "ordinary-1")
+    check("decisions update", decide(strict, "--update"), 0, "9 profiles")
+    check("decisions equal", decide(strict), 0, "equal to the expectation")
+    check("another answer of ours", decide(loose), 1, "not expected: differ pl1 100-3")
+    check("another answer, updated", decide(loose, "--update"), 0, "")
+    line = "differ pl1 100-3 ours=- reference=2:403:949110:!"
+    expected.write_text(expected.read_text().replace(line, f"{line}  # why"))
+    check("noted difference", decide(loose), 0, "equal to the expectation")
+    check("note is kept", decide(loose, "--update"), 0, "")
+    check("note is kept in the file", (0, expected.read_text()), 0, "reference=2:403:949110:!  # why")
+    check("difference that is gone", decide(strict), 1, "expected, not seen: differ pl1 100-3")
+    expected.write_text(expected.read_text().replace("counts pl4 -=", "counts pl4 -=9"))
+    check("changed count", decide(loose), 1, "expected, not seen: counts pl4 ")
+    vectors(ordinary, "header X-Empty\n")
+    check("header without a value is a pair",
+          (0, str(len(decisions.ordinary_requests(ordinary)["ordinary-1"].split()))), 0, "8")
+    vectors(ordinary, "header X-Deny 1\n")
+    check("ordinary request refused", decide(strict), 1, "ordinary requests refused")
+    check("ordinary refusal is never written", decide(strict, "--update"), 1,
+          "ordinary requests refused")
+    mute = "import sys\nfor _ in sys.stdin: print('ids=-', flush=True)"
+    check("answer without a decision", decide(shlex.join([sys.executable, "-c", mute])), 2,
+          "engine answered 'ids=-'")
 
 
 def call(crs, expected, engine, *more):
@@ -253,6 +331,7 @@ def main():
             check(f"engine {name}", call(bad, expected, engine, *limits), 1, text)
             check(f"engine {name} is never written as expected",
                   call(bad, work / "none.txt", engine, "--update", *limits), 1, "failed on 1")
+        check_decisions(work, check)
     if failures:
         print("\n".join(failures), file=sys.stderr)
         return 1
