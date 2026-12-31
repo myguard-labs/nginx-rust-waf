@@ -85,6 +85,7 @@ fn open() -> Limits {
     Limits {
         arguments: usize::MAX,
         no_files: usize::MAX,
+        ..Limits::default()
     }
 }
 

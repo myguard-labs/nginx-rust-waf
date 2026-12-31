@@ -16,6 +16,7 @@ use std::fmt;
 use std::ops::Range;
 
 pub mod form;
+pub mod json;
 pub mod multipart;
 
 /// The bytes of a name or value.
@@ -97,6 +98,20 @@ pub enum Flag {
     InboundData,
     /// Arguments over the limit were left out. 3.0.19 has no such flag.
     ArgumentsLimit,
+    /// The rest was left out: names and values would be over [`Limits::built`].
+    BuiltLimit,
+    /// The rest was left out: it is nested deeper than [`Limits::depth`].
+    DepthLimit,
+    /// A key is twice in one JSON object. Backends use the first or the last; both are
+    /// reported. Keys are compared after decoding, where a first half of a surrogate pair
+    /// alone is a `?`, by a 64 bit hash: other keys with an equal hash also set this flag.
+    /// Not set for an object that an error cuts off.
+    JsonDuplicateKey,
+    /// A JSON string has the escape for a NUL, where some backends end the text.
+    JsonNul,
+    /// A JSON string is not Unicode: half of a surrogate pair or invalid UTF-8. Backends
+    /// keep, replace or refuse it.
+    JsonInvalidText,
     /// MULTIPART_STRICT_ERROR: the body is malformed, or has one of the MULTIPART_*
     /// flags except the two for an unmatched boundary. A missing last boundary,
     /// [`Limits::arguments`] and [`Limits::no_files`] do not set it.
@@ -140,12 +155,16 @@ pub enum Flag {
 /// REQBODY_ERROR_MSG.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// The body is over [`Limits::no_files`]. A form body is then not parsed. A
-    /// multipart body is, and its parts are reported; this is also the error when the
+    /// The body is over [`Limits::no_files`]. A form or JSON body is then not
+    /// parsed. A multipart body is, and its parts are reported; this is also the error when the
     /// copies of part names pass 1 MiB and there is no such limit.
     NoFilesLimit,
     /// The body has more arguments than [`Limits::arguments`].
     ArgumentsLimit,
+    /// The names and values built from the body are over [`Limits::built`].
+    BuiltLimit,
+    /// A JSON body is malformed or nested too deep. What is before that is reported.
+    Json(&'static str),
     /// A multipart body, or its Content-Type, is malformed. No argument and no file
     /// is reported; the file names read before the error have been, and the header
     /// lines of the parts before the one with the error.
@@ -159,6 +178,8 @@ impl fmt::Display for Error {
                 f.write_str("Request body excluding files is bigger than the maximum expected.")
             }
             Error::ArgumentsLimit => f.write_str("SecArgumentsLimit exceeded"),
+            Error::BuiltLimit => f.write_str("Argument names and values exceed the limit"),
+            Error::Json(why) => write!(f, "JSON parsing error: {why}"),
             Error::Multipart(why) => write!(f, "Multipart parsing error: Multipart: {why}"),
         }
     }
@@ -175,6 +196,13 @@ pub struct Limits {
     /// `usize::MAX` is no limit. For multipart, header lines and the copies of part
     /// names count too; without a limit the copies are still held to 1 MiB.
     pub no_files: usize,
+    /// SecRequestBodyJsonDepthLimit: how many objects and arrays can be in each other.
+    pub depth: usize,
+    /// JSON only: how many bytes of names and values that are not a part of the body are
+    /// reported. The name of a value repeats all keys above it, so a small body can have
+    /// very long names. The buffers of the parser are not counted; they grow at most in
+    /// proportion to the body.
+    pub built: usize,
 }
 
 impl Default for Limits {
@@ -183,6 +211,8 @@ impl Default for Limits {
         Limits {
             arguments: 1000,
             no_files: 131_072,
+            depth: 512,
+            built: 1 << 20,
         }
     }
 }
@@ -191,12 +221,14 @@ impl Default for Limits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Processor {
     Form,
+    Json,
     Multipart,
 }
 
 impl Processor {
     /// The processor a Content-Type header selects by itself. Only the start of the
-    /// value counts, so parameters and other text after the type do not matter.
+    /// value counts, so parameters and other text after the type do not matter. JSON is
+    /// selected by a rule.
     pub fn from_content_type(value: &[u8]) -> Option<Processor> {
         const TYPES: [(&[u8], Processor); 2] = [
             (b"application/x-www-form-urlencoded", Processor::Form),
@@ -211,6 +243,7 @@ impl Processor {
     pub fn name(self) -> &'static str {
         match self {
             Processor::Form => "URLENCODED",
+            Processor::Json => "JSON",
             Processor::Multipart => "MULTIPART",
         }
     }
@@ -227,11 +260,12 @@ pub fn parse<'b>(
     sink: &mut impl Sink<'b>,
 ) -> Result<(), Error> {
     match processor {
-        Processor::Form if body.len() > limits.no_files => {
+        Processor::Form | Processor::Json if body.len() > limits.no_files => {
             sink.flag(Flag::InboundData);
             Err(Error::NoFilesLimit)
         }
         Processor::Form => form::parse(body, limits.arguments, sink),
+        Processor::Json => json::parse(body, limits, sink),
         Processor::Multipart => multipart::parse(content_type, body, limits, sink),
     }
 }

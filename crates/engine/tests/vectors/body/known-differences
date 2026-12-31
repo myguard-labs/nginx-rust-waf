@@ -1,6 +1,17 @@
 # Cases where the engine must differ from libmodsecurity 3.0.19. Format: FORMAT.
 form.tv | argument limit over | flags | error,error_msg | 3.0.19 drops the arguments over SecArgumentsLimit silently; the engine must flag it, and sets the error that 3.0.19 sets for multipart, so that no input is lost unnoticed
 form.tv | argument limit over with bad escape | flags | error,error_msg | 3.0.19 drops the arguments over SecArgumentsLimit silently; the engine must flag it, and sets the error that 3.0.19 sets for multipart, so that no input is lost unnoticed
+json.tv | duplicate keys | flags | - | the engine flags what backends read in different ways
+json.tv | lone high surrogate | flags | - | the engine flags what backends read in different ways
+json.tv | lone low surrogate | flags | - | the engine flags what backends read in different ways
+json.tv | escaped NUL | flags | - | the engine flags what backends read in different ways
+json.tv | invalid utf-8 key | flags | - | the engine flags what backends read in different ways
+json.tv | overlong and surrogate bytes | flags | - | the engine flags what backends read in different ways
+json.tv | high surrogate then non low | flags | args,args_combined_size | 3.0.19 makes one other character of the two escapes, which hides the second one from the rules
+json.tv | depth over limit | flags | - | 3.0.19 sets only the error; the engine also has a flag for each limit
+json.tv | depth 513 | flags | - | 3.0.19 sets only the error; the engine also has a flag for each limit
+json.tv | argument limit over | flags | error_msg | 3.0.19 sets only the error; the engine also sets the flag and the message that all body types have for it
+json.tv | name budget long parent key | error | args,args_combined_size,error_msg | 3.0.19 allows 64 KiB or 8 times the body; the engine has one limit that does not depend on the body
 multipart.tv | argument limit over | flags | - | 3.0.19 sets only the error; the engine also sets the flag that the other body types have for it
 multipart.tv | transfer encoding not decoded | flags | - | 3.0.19 passes the encoded text on without a flag; some backends decode it, so the engine flags an invalid part
 multipart.tv | NUL after boundary | error | args,args_post,files,files_names,files_sizes,multipart_filename,part_headers,flags,args_combined_size,files_combined_size,error_msg | 3.0.19 stops reading the Content-Type at the NUL; a backend that does not has another boundary, so the engine refuses it

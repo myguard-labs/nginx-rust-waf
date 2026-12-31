@@ -27,14 +27,20 @@ pub const TYPES: [(&str, usize, Adapter); 4] = [
 ];
 
 /// The types without a parser.
-pub const PENDING: [&str; 2] = ["json", "xml"];
+pub const PENDING: [&str; 1] = ["xml"];
 
 pub fn form(input: &Input<'_>) -> Result<Outcome, NotImplemented> {
     Ok(by_content_type(input))
 }
 
-pub fn json(_input: &Input<'_>) -> Result<Outcome, NotImplemented> {
-    Err(NotImplemented)
+/// Rule 200001 of the base configuration selects this one.
+pub fn json(input: &Input<'_>) -> Result<Outcome, NotImplemented> {
+    const TYPE: &[u8] = b"application/json";
+    let head = input.content_type.and_then(|value| value.get(..TYPE.len()));
+    Ok(match head {
+        Some(head) if head.eq_ignore_ascii_case(TYPE) => run(input, Some(Processor::Json)),
+        _ => by_content_type(input),
+    })
 }
 
 pub fn multipart(input: &Input<'_>) -> Result<Outcome, NotImplemented> {
@@ -79,6 +85,8 @@ fn limits(limits: &Limits) -> body::Limits {
     body::Limits {
         arguments: size(limits.arguments),
         no_files: size(limits.no_files),
+        depth: size(limits.json_depth),
+        ..body::Limits::default()
     }
 }
 
@@ -136,6 +144,11 @@ impl<'b> Sink<'b> for Collect<'_> {
                 return;
             }
             Flag::ArgumentsLimit => ("ARGUMENTS_LIMIT", "1"),
+            Flag::BuiltLimit => ("BUILT_LIMIT", "1"),
+            Flag::DepthLimit => ("DEPTH_LIMIT", "1"),
+            Flag::JsonDuplicateKey => ("JSON_DUPLICATE_KEY", "1"),
+            Flag::JsonNul => ("JSON_NUL", "1"),
+            Flag::JsonInvalidText => ("JSON_INVALID_TEXT", "1"),
             Flag::MultipartStrict => ("STRICT_ERROR", "1"),
             Flag::DataBefore => ("DATA_BEFORE", "1"),
             Flag::DataAfter => ("DATA_AFTER", "1"),
