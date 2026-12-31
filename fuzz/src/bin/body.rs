@@ -1,18 +1,24 @@
 // Copyright (C) 2026 Thijs Eilander
 // SPDX-License-Identifier: BSD-2-Clause
 
-//! The form, multipart and JSON body parsers on arbitrary bytes. No input may panic; a
-//! body gives the same result wherever it is in memory, what is borrowed is in the body,
+//! The form, multipart, JSON and XML body parsers on arbitrary bytes. No input may panic;
+//! a body gives the same result wherever it is in memory and however its pieces came, what is borrowed is in the body,
 //! the limits and the flags agree and nothing is left out without one, a form equals a
 //! plain version of the parser, and accepted JSON agrees with a plain reading of it. Not
 //! compared are decoded JSON values, and the names in a JSON text with an escape.
 //!
-//! The input is `P A N` and the body. `P` is `j` for JSON, else even is a form and odd
-//! is multipart. `A` is the argument limit and `N` the no-files limit: the byte less `0`,
+//! For XML each limit is also set alone and checked exactly against the run without
+//! limits, a refused version, encoding or DTD is told by its flag, what is handed out is
+//! at most three times the body, and an accepted document that needs no decoder but
+//! UTF-8 or Latin-1 gives just what a plain reading of it gives.
+//!
+//! The input is `P A N` and the body. `P` is `j` for JSON and `x` for XML, else even is a
+//! form and odd is multipart. `A` is the argument limit and `N` the no-files limit: the byte less `0`,
 //! `-` for none, and for `N` also `=` for the default. Multipart has one more line before
 //! the body: the Content-Type, or `=` and the boundary. JSON has two more bytes `D B`
 //! before the body: the depth limit (as `A`, `=` for the default) and the limit for built
-//! bytes (the byte less `0`, `=` for the default).
+//! bytes (the byte less `0`, `=` for the default). XML has these two and one more, `X`,
+//! the limit for attributes (as `A`, `=` for the default).
 
 #![no_main]
 
@@ -21,12 +27,19 @@ use std::ops::Range;
 
 use libfuzzer_sys::fuzz_target;
 use waf_engine::body::multipart::MAX_PARTS;
-use waf_engine::body::{Bytes, Error, File, Flag, Limits, Processor, Sink, parse};
+use waf_engine::body::{Bytes, Error, File, Flag, Limits, Processor, Sink, gather, parse};
 
+/// How deep the parser lets elements be, as libxml2 does.
+const DEEPEST: usize = 256;
 const TYPE: &[u8] = b"multipart/form-data; boundary=";
 /// The limit of the parser for the copies of part names when there is no other.
 const NAME_COPIES: usize = 1_048_576;
 const TOO_DEEP: Error = Error::Json("the depth limit is exceeded");
+const XML_DEEP: Error = Error::Xml("Elements are nested too deep.");
+const XML_MANY: Error = Error::Xml("Too many attributes.");
+const XML_VERSION: Error = Error::Xml("Unsupported XML version (only 1.0 is accepted).");
+const XML_ENCODING: Error = Error::Xml("Unsupported character encoding.");
+const XML_DTD: Error = Error::Xml("DTD internal subset is not allowed.");
 
 /// The bytes, and their place in the body when they are borrowed.
 type Text = (Vec<u8>, Option<Range<usize>>);
@@ -42,6 +55,8 @@ enum Event {
     },
     Filename(Text, Text),
     Header(Text, Text),
+    XmlText(Text),
+    XmlAttribute(Text),
     Flag(Flag),
 }
 
@@ -86,6 +101,16 @@ impl<'b> Sink<'b> for Record<'b> {
 
     fn part_header(&mut self, name: Bytes<'b, '_>, line: Bytes<'b, '_>) {
         let event = Event::Header(self.text(name), self.text(line));
+        self.events.push(event);
+    }
+
+    fn xml_text(&mut self, text: Bytes<'b, '_>) {
+        let event = Event::XmlText(self.text(text));
+        self.events.push(event);
+    }
+
+    fn xml_attribute(&mut self, value: Bytes<'b, '_>) {
+        let event = Event::XmlAttribute(self.text(value));
         self.events.push(event);
     }
 
@@ -252,6 +277,7 @@ fn check_flat(body: &[u8], limits: &Limits, (events, _): &Outcome) {
                 line.0.len()
             }
             Event::Flag(_) => 0,
+            Event::XmlText(_) | Event::XmlAttribute(_) => panic!("XML from another body"),
         };
     }
     assert!(handed <= 6 * body.len() + 64, "{handed} bytes handed out");
@@ -719,6 +745,583 @@ fn check_json(body: &[u8], limits: &Limits, outcome: &Outcome, open: &Outcome) {
     assert!(escapes || plain.duplicate || !duplicate, "no duplicate key");
 }
 
+fn attribute_values(events: &[Event]) -> Vec<&Event> {
+    let is = |event: &&Event| matches!(event, Event::XmlAttribute(_));
+    events.iter().filter(is).collect()
+}
+
+/// The bytes of XML values that are not a part of the body.
+fn xml_built(events: &[Event]) -> usize {
+    events
+        .iter()
+        .map(|event| match event {
+            Event::XmlText(value) | Event::XmlAttribute(value) if value.1.is_none() => {
+                value.0.len()
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
+fn find(text: &[u8], wanted: &[u8]) -> Option<usize> {
+    text.windows(wanted.len()).position(|w| w == wanted)
+}
+
+/// Markup from left to right, as far as a plain reading needs it.
+#[derive(Clone, Copy)]
+struct Reading<'b>(&'b [u8]);
+
+impl<'b> Reading<'b> {
+    fn eat(&mut self, start: &[u8]) -> bool {
+        let rest = self.0.strip_prefix(start);
+        self.0 = rest.unwrap_or(self.0);
+        rest.is_some()
+    }
+
+    fn take(&mut self, len: usize) -> &'b [u8] {
+        let (head, tail) = self.0.split_at(len.min(self.0.len()));
+        self.0 = tail;
+        head
+    }
+
+    fn while_is(&mut self, is: impl Fn(u8) -> bool) -> &'b [u8] {
+        let len = self.0.iter().position(|&b| !is(b));
+        self.take(len.unwrap_or(self.0.len()))
+    }
+
+    fn blanks(&mut self) -> bool {
+        !self.while_is(|b| b" \t\r\n".contains(&b)).is_empty()
+    }
+
+    /// What is before `end`, which is taken too.
+    fn until(&mut self, end: &[u8]) -> Option<&'b [u8]> {
+        let head = self.take(find(self.0, end)?);
+        self.take(end.len());
+        Some(head)
+    }
+
+    fn quoted(&mut self) -> Option<&'b [u8]> {
+        let quote = *self.0.first().filter(|&&b| b == b'"' || b == b'\'')?;
+        self.take(1);
+        self.until(&[quote])
+    }
+
+    /// `name = "value"`
+    fn pair(&mut self) -> Option<(&'b [u8], &'b [u8])> {
+        let name = self.while_is(|b| !b" \t\r\n=/>".contains(&b));
+        self.blanks();
+        if name.is_empty() || !self.eat(b"=") {
+            return None;
+        }
+        self.blanks();
+        Some((name, self.quoted()?))
+    }
+}
+
+/// The flag that the start of a document must set, told without the parser. `None` also
+/// when this cannot say: it reads only a plain way to write the prolog.
+fn plain_prolog(body: &[u8]) -> Option<Flag> {
+    let marked = body.starts_with(b"\xef\xbb\xbf");
+    let mut at = Reading(&body[if marked { 3 } else { 0 }..]);
+    let wide: [&[u8]; 5] = [b"\xff\xfe", b"\xfe\xff", b"<\0", b"\0", b"\x4c\x6f\xa7\x94"];
+    if wide.iter().any(|start| at.0.starts_with(start)) {
+        return Some(Flag::XmlEncoding);
+    }
+    let mut after = at;
+    if after.eat(b"<?xml") && after.blanks() {
+        at = after;
+        let mut declaration = Reading(at.until(b"?>")?);
+        if !declaration.0.is_ascii() {
+            return None;
+        }
+        let (name, version) = declaration.pair()?;
+        if name != b"version" {
+            return None;
+        }
+        if version != b"1.0" {
+            return Some(Flag::XmlVersion);
+        }
+        let mut gap = declaration.blanks();
+        if gap && declaration.0.starts_with(b"encoding") {
+            let (name, value) = declaration.pair()?;
+            if name != b"encoding" {
+                return None;
+            }
+            let other: [&str; 10] = [
+                "UTF-16",
+                "UTF-16LE",
+                "UTF-32",
+                "UCS-4",
+                "UTF-7",
+                "IBM037",
+                "SHIFT_JIS",
+                "ISO-2022-JP",
+                "BIG5",
+                "GB18030",
+            ];
+            let ascii: [&str; 4] = ["UTF-8", "US-ASCII", "ISO-8859-1", "WINDOWS-1252"];
+            let is = |name: &&str| value.eq_ignore_ascii_case(name.as_bytes());
+            if other.iter().any(is) || marked && ascii[1..].iter().any(is) {
+                return Some(Flag::XmlEncoding);
+            }
+            if !ascii.iter().any(is) {
+                return None;
+            }
+            gap = declaration.blanks();
+        }
+        if gap && declaration.0.starts_with(b"standalone") {
+            let (name, value) = declaration.pair()?;
+            if name != b"standalone" || !matches!(value, b"yes" | b"no") {
+                return None;
+            }
+            declaration.blanks();
+        }
+        if !declaration.0.is_empty() {
+            return None;
+        }
+    }
+    // The parser reads up to the first byte that cannot be in the document.
+    let fine = |&b: &u8| matches!(b, b'\t' | b'\n' | b'\r' | b' '..=0x7e);
+    let end = at.0.iter().position(|b| !fine(b)).unwrap_or(at.0.len());
+    at.0 = &at.0[..end];
+    let word = |name: &[u8]| {
+        name.first().is_some_and(u8::is_ascii_alphabetic)
+            && name.iter().all(u8::is_ascii_alphanumeric)
+    };
+    loop {
+        at.blanks();
+        if at.eat(b"<!--") {
+            let comment = at.until(b"-->")?;
+            if find(comment, b"--").is_some() || comment.ends_with(b"-") {
+                return None;
+            }
+        } else if at.eat(b"<?") {
+            let mut inside = Reading(at.until(b"?>")?);
+            let target = inside.while_is(|b| b.is_ascii_alphanumeric());
+            if !word(target) || target.eq_ignore_ascii_case(b"xml") {
+                return None;
+            }
+            if !inside.0.is_empty() && !inside.blanks() {
+                return None;
+            }
+        } else {
+            break;
+        }
+    }
+    if !(at.eat(b"<!DOCTYPE") && at.blanks()) {
+        return None;
+    }
+    let root = at.while_is(|b| b.is_ascii_alphanumeric());
+    if !word(root) {
+        return None;
+    }
+    let mut gap = at.blanks();
+    if at.eat(b"[") {
+        return Some(Flag::XmlInternalDtd);
+    }
+    let system = gap && at.eat(b"SYSTEM");
+    let public = !system && gap && at.eat(b"PUBLIC");
+    if public && !(at.blanks() && at.quoted()?.iter().all(u8::is_ascii_alphanumeric)) {
+        return None;
+    }
+    if !(system || public) {
+        return None;
+    }
+    gap = at.blanks();
+    let id = at.quoted()?;
+    if !gap
+        || !id
+            .iter()
+            .all(|&b| b.is_ascii_alphanumeric() || b"./:_-".contains(&b))
+    {
+        return None;
+    }
+    at.blanks();
+    if at.eat(b"[") {
+        return Some(Flag::XmlInternalDtd);
+    }
+    at.eat(b">").then_some(Flag::XmlExternalDtd)
+}
+
+/// One value of a document: the pieces of it that the document has as they are, and the
+/// ones that an XML rule made.
+#[derive(Default)]
+struct Value {
+    bytes: Vec<u8>,
+    pieces: usize,
+    /// The place of the only piece, while it is one of the document.
+    place: Option<Range<usize>>,
+}
+
+impl Value {
+    fn add(&mut self, piece: &[u8], place: Option<Range<usize>>) {
+        if piece.is_empty() {
+            return;
+        }
+        self.place = if self.pieces == 0 { place } else { None };
+        self.pieces += 1;
+        self.bytes.extend_from_slice(piece);
+    }
+}
+
+/// What a document that the parser accepts has in it.
+#[derive(Default)]
+struct Document {
+    attributes: Vec<Value>,
+    text: Value,
+    /// How many elements are in each other at most.
+    levels: usize,
+    external: bool,
+    /// Not to be compared: the bytes need a decoder, or a namespace declaration cannot
+    /// be told from a name outside ASCII.
+    unsure: bool,
+}
+
+/// How the bytes of an accepted document become characters.
+#[derive(Clone, Copy)]
+struct Source<'b> {
+    body: &'b [u8],
+    latin1: bool,
+}
+
+impl Source<'_> {
+    /// A run of the document as a value has it, and its place when that is in the body.
+    fn run(&self, run: &[u8], value: &mut Value) {
+        if self.latin1 {
+            let text: String = run.iter().map(|&b| char::from(b)).collect();
+            value.add(text.as_bytes(), None);
+        } else {
+            let place = Bytes::Body(run).range_in(self.body);
+            value.add(run, place);
+        }
+    }
+
+    /// Character data: line ends and, when `markup` says so, references.
+    fn character_data(&self, raw: &[u8], markup: bool, value: &mut Value) {
+        let mut at = Reading(raw);
+        while !at.0.is_empty() {
+            let run = at.while_is(|b| b != b'\r' && !(markup && b == b'&'));
+            self.run(run, value);
+            if at.eat(b"\r") {
+                at.eat(b"\n");
+                value.add(b"\n", None);
+            } else if at.eat(b"&") {
+                let name = at.until(b";").unwrap_or_default();
+                if let Some(c) = plain_reference(name) {
+                    value.add(c.encode_utf8(&mut [0; 4]).as_bytes(), None);
+                }
+            }
+        }
+    }
+
+    /// An attribute value: white space becomes a space, references become characters.
+    fn attribute(&self, raw: &[u8]) -> Value {
+        let mut value = Value::default();
+        if raw.iter().all(|&b| b >= b' ' && b != b'&') {
+            self.run(raw, &mut value);
+            if raw.is_empty() && !self.latin1 {
+                value.place = Bytes::Body(raw).range_in(self.body);
+            }
+            return value;
+        }
+        let mut at = Reading(raw);
+        while !at.0.is_empty() {
+            let run = at.while_is(|b| b >= b' ' && b != b'&');
+            self.run(run, &mut value);
+            if at.eat(b"&") {
+                let name = at.until(b";").unwrap_or_default();
+                if let Some(c) = plain_reference(name) {
+                    value.add(c.encode_utf8(&mut [0; 4]).as_bytes(), None);
+                }
+            } else if !at.0.is_empty() {
+                if !at.eat(b"\r\n") {
+                    at.take(1);
+                }
+                value.add(b" ", None);
+            }
+        }
+        value.place = None;
+        value
+    }
+}
+
+/// `None` for an entity that only an external DTD can have.
+fn plain_reference(name: &[u8]) -> Option<char> {
+    let name = std::str::from_utf8(name).ok()?;
+    if let Some(number) = name.strip_prefix('#') {
+        let (digits, radix) = match number.strip_prefix('x') {
+            Some(digits) => (digits, 16),
+            None => (number, 10),
+        };
+        return char::from_u32(u32::from_str_radix(digits, radix).ok()?);
+    }
+    let known = [
+        ("lt", '<'),
+        ("gt", '>'),
+        ("amp", '&'),
+        ("quot", '"'),
+        ("apos", '\''),
+    ];
+    known
+        .iter()
+        .find(|known| known.0 == name)
+        .map(|known| known.1)
+}
+
+/// A reading of a document that the parser accepts. `None` when the markup is not
+/// complete or something is outside the root element; no other check of the grammar.
+fn plain_xml(body: &[u8]) -> Option<Document> {
+    let marked = body.starts_with(b"\xef\xbb\xbf");
+    let mut at = Reading(&body[if marked { 3 } else { 0 }..]);
+    let mut latin1 = false;
+    let mut document = Document::default();
+    let mut after = at;
+    if after.eat(b"<?xml") && after.blanks() {
+        at = after;
+        let mut declaration = Reading(at.until(b"?>")?);
+        while let Some((name, value)) = declaration.pair() {
+            if name == b"encoding" && !body.is_ascii() {
+                latin1 = value.eq_ignore_ascii_case(b"ISO-8859-1");
+                if !latin1 && !value.eq_ignore_ascii_case(b"UTF-8") {
+                    document.unsure = true;
+                    return Some(document);
+                }
+            }
+            declaration.blanks();
+        }
+    }
+    let source = Source { body, latin1 };
+    let mut depth = 0_usize;
+    while !at.0.is_empty() {
+        if at.eat(b"<!--") {
+            at.until(b"-->")?;
+        } else if at.eat(b"<![CDATA[") {
+            let data = at.until(b"]]>")?;
+            source.character_data(data, false, &mut document.text);
+        } else if at.eat(b"<!DOCTYPE") {
+            at.blanks();
+            at.while_is(|b| !b" \t\r\n>".contains(&b));
+            at.blanks();
+            document.external = at.0.starts_with(b"SYSTEM") || at.0.starts_with(b"PUBLIC");
+            while !at.eat(b">") {
+                if at.quoted().is_none() && at.take(1).is_empty() {
+                    return None;
+                }
+            }
+        } else if at.eat(b"<?") {
+            at.until(b"?>")?;
+        } else if at.eat(b"</") {
+            at.until(b">")?;
+            depth = depth.checked_sub(1)?;
+        } else if at.eat(b"<") {
+            document.levels = document.levels.max(depth + 1);
+            at.while_is(|b| !b" \t\r\n/>".contains(&b));
+            loop {
+                at.blanks();
+                if at.eat(b"/>") {
+                    break;
+                }
+                if at.eat(b">") {
+                    depth += 1;
+                    break;
+                }
+                let (name, value) = at.pair()?;
+                let prefix = name.strip_prefix(b"xmlns:").filter(|p| !p.contains(&b':'));
+                let first = prefix.and_then(|p| p.first());
+                document.unsure |= first.is_some_and(|b| !b.is_ascii());
+                let namespace = name == b"xmlns"
+                    || first.is_some_and(|&b| b.is_ascii_alphabetic() || b == b'_');
+                if !namespace {
+                    document.attributes.push(source.attribute(value));
+                }
+            }
+        } else {
+            let data = at.while_is(|b| b != b'<');
+            if depth > 0 {
+                source.character_data(data, true, &mut document.text);
+            } else if !data.iter().all(|b| b" \t\r\n".contains(b)) {
+                return None;
+            }
+        }
+    }
+    (depth == 0).then_some(document)
+}
+
+/// The most start tags that can be in each other: an upper bound for any bytes.
+fn start_tags(body: &[u8]) -> usize {
+    let start = |w: &&[u8]| w[0] == b'<' && !b"/!?".contains(&w[1]);
+    body.windows(2).filter(start).count()
+}
+
+/// What XML promises. `open` is the same body without limits.
+fn check_xml(body: &[u8], limits: &Limits, outcome: &Outcome, open: &Outcome) {
+    let none = Limits {
+        arguments: usize::MAX,
+        no_files: usize::MAX,
+        depth: usize::MAX,
+        built: usize::MAX,
+        xml_attributes: usize::MAX,
+    };
+    let (all, all_result) = open;
+
+    // Each flag and its error, and no events that XML does not have.
+    for (events, result) in [outcome, open] {
+        for (flag, error) in [
+            (Flag::InboundData, Error::NoFilesLimit),
+            (Flag::DepthLimit, XML_DEEP),
+            (Flag::XmlAttributesLimit, XML_MANY),
+            (Flag::BuiltLimit, Error::BuiltLimit),
+            (Flag::XmlVersion, XML_VERSION),
+            (Flag::XmlEncoding, XML_ENCODING),
+            (Flag::XmlInternalDtd, XML_DTD),
+        ] {
+            assert_eq!(has(events, flag), *result == Err(error), "{flag:?}");
+        }
+        let mut text = false;
+        for event in events {
+            match event {
+                Event::XmlText(_) => {
+                    assert!(!text, "text twice");
+                    text = true;
+                }
+                Event::XmlAttribute(_) => assert!(!text, "an attribute after the text"),
+                Event::Flag(_) => {}
+                _ => panic!("not of XML: {event:?}"),
+            }
+        }
+    }
+
+    // What is handed out: Latin-1 doubles a byte, other decoders can make three of one.
+    let mut handed = 0;
+    for event in all {
+        if let Event::XmlText(value) | Event::XmlAttribute(value) = event {
+            handed += value.0.len();
+        }
+    }
+    let declared = find(body, b"encoding").is_some();
+    let factor = if declared { 3 } else { 1 };
+    assert!(handed <= factor * body.len(), "{handed} bytes handed out");
+    assert!(
+        attribute_values(all).len() <= body.len() / 5,
+        "too many attributes"
+    );
+
+    // What the prolog must be told of.
+    if let Some(flag) = plain_prolog(body) {
+        assert!(has(all, flag), "no {flag:?}: {all:?} {all_result:?}");
+        if flag != Flag::XmlExternalDtd {
+            assert_eq!(all.len(), 1, "a document that is not read");
+        }
+    }
+    if has(all, Flag::DepthLimit) {
+        assert!(start_tags(body) > DEEPEST, "within the depth limit");
+    }
+
+    let accepted = all_result.is_ok();
+    let plain = accepted.then(|| plain_xml(body).expect("accepted, but not complete"));
+    let plain = plain.filter(|plain| !plain.unsure);
+    if let Some(plain) = &plain {
+        assert!(plain.levels <= DEEPEST, "over the deepest nesting");
+        let mut expected = Vec::new();
+        if plain.external {
+            expected.push(Event::Flag(Flag::XmlExternalDtd));
+        }
+        let owned = |value: &Value| (value.bytes.clone(), value.place.clone());
+        expected.extend(
+            plain
+                .attributes
+                .iter()
+                .map(|v| Event::XmlAttribute(owned(v))),
+        );
+        expected.push(Event::XmlText(owned(&plain.text)));
+        assert_eq!(*all, expected, "differs from the plain reading");
+    }
+
+    // Each limit alone, against the run without limits.
+    let alone = |limits: Limits| run(Processor::Xml, b"text/xml", body, &limits);
+    let size = alone(Limits {
+        no_files: limits.no_files,
+        ..none
+    });
+    if body.len() > limits.no_files {
+        assert_eq!(size.0, [Event::Flag(Flag::InboundData)], "a body too large");
+    } else {
+        assert!(size == *open, "under the size limit");
+    }
+
+    let arguments = alone(Limits {
+        arguments: limits.arguments,
+        ..none
+    });
+    assert!(arguments == *open, "XML has no arguments");
+
+    let attributes = alone(Limits {
+        xml_attributes: limits.xml_attributes,
+        ..none
+    });
+    let found = attribute_values(&attributes.0);
+    if has(&attributes.0, Flag::XmlAttributesLimit) {
+        assert_eq!(found.len(), limits.xml_attributes, "cut early or late");
+        // With an error the parser may not have come so far without the limit.
+        if let Some(plain) = &plain {
+            assert!(
+                plain.attributes.len() > limits.xml_attributes,
+                "attributes within the limit"
+            );
+            assert_eq!(found, attribute_values(all)[..found.len()]);
+        }
+    } else {
+        assert!(found.len() <= limits.xml_attributes, "over the limit");
+        assert!(attributes == *open, "cut without the attribute flag");
+    }
+
+    let depth = alone(Limits {
+        depth: limits.depth,
+        ..none
+    });
+    let deepest = limits.depth.min(DEEPEST);
+    let deep = has(&depth.0, Flag::DepthLimit);
+    if deep {
+        assert!(start_tags(body) > deepest, "within the depth limit");
+    } else {
+        assert!(depth == *open, "cut without the depth flag");
+    }
+    if let Some(plain) = &plain {
+        assert_eq!(deep, plain.levels > deepest, "the depth limit");
+    }
+
+    let built = alone(Limits {
+        built: limits.built,
+        ..none
+    });
+    let long = has(&built.0, Flag::BuiltLimit);
+    assert_eq!(
+        long,
+        xml_built(all) > limits.built,
+        "the limit for built bytes"
+    );
+    assert!(
+        xml_built(&built.0) <= limits.built,
+        "over the limit for built bytes"
+    );
+    if !long {
+        assert!(built == *open, "cut without the built flag");
+    }
+
+    // All limits at once.
+    let limited = [
+        Flag::InboundData,
+        Flag::DepthLimit,
+        Flag::XmlAttributesLimit,
+        Flag::BuiltLimit,
+    ];
+    if !limited.iter().any(|&flag| has(&outcome.0, flag)) {
+        assert!(outcome == open, "cut without a flag");
+    }
+    assert!(attribute_values(&outcome.0).len() <= limits.xml_attributes);
+    assert!(xml_built(&outcome.0) <= limits.built);
+}
+
 fn limit(byte: u8) -> usize {
     match byte {
         b'-' => usize::MAX,
@@ -749,6 +1352,20 @@ fuzz_target!(|data: &[u8]| {
             limits.built = usize::from(built_bytes.wrapping_sub(b'0'));
         }
         (Processor::Json, Vec::new(), body)
+    } else if *kind == b'x' {
+        let [depth, built_bytes, attributes, body @ ..] = rest else {
+            return;
+        };
+        if *depth != b'=' {
+            limits.depth = limit(*depth);
+        }
+        if *built_bytes != b'=' {
+            limits.built = usize::from(built_bytes.wrapping_sub(b'0'));
+        }
+        if *attributes != b'=' {
+            limits.xml_attributes = limit(*attributes);
+        }
+        (Processor::Xml, b"text/xml".to_vec(), body)
     } else if kind % 2 == 0 {
         (Processor::Form, Vec::new(), rest)
     } else {
@@ -772,7 +1389,7 @@ fuzz_target!(|data: &[u8]| {
     let around = [
         b"%41+=&\r\n--",
         content_type.strip_prefix(TYPE).unwrap_or(b"b"),
-        b"--\r\n\\u0000\"]}",
+        b"--\r\n\\u0000\"]}]]></a>",
     ]
     .concat();
     for offset in [1, 15, 2 + body.len() % 29] {
@@ -785,6 +1402,23 @@ fuzz_target!(|data: &[u8]| {
             "moved to {offset}"
         );
     }
+
+    // In pieces, as a body arrives: the same bytes, so the same events.
+    let first = body.len() * usize::from(*arguments_byte) / 256;
+    let second = first + (body.len() - first) / 2;
+    let pieces = [&body[..first], &body[first..second], &body[second..]];
+    let (joined, cut) = gather(&pieces, usize::MAX);
+    assert!(!cut && *joined == *body, "gathered");
+    assert!(
+        run(processor, &content_type, &joined, &limits) == outcome,
+        "in pieces"
+    );
+    let (short, cut) = gather(&pieces, limits.no_files);
+    assert_eq!(cut, body.len() > limits.no_files, "gathered over the limit");
+    assert!(
+        *short == body[..body.len().min(limits.no_files)],
+        "a gathered start"
+    );
 
     match processor {
         Processor::Form => {
@@ -803,6 +1437,17 @@ fuzz_target!(|data: &[u8]| {
             };
             let open = run(processor, &content_type, body, &open);
             check_json(body, &limits, &outcome, &open);
+        }
+        Processor::Xml => {
+            let open = Limits {
+                arguments: usize::MAX,
+                no_files: usize::MAX,
+                depth: usize::MAX,
+                built: usize::MAX,
+                xml_attributes: usize::MAX,
+            };
+            let open = run(processor, &content_type, body, &open);
+            check_xml(body, &limits, &outcome, &open);
         }
         Processor::Multipart => {
             check_flat(body, &limits, &outcome);
