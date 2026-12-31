@@ -12,12 +12,14 @@
 //! The work on one request has limits. What is left out because of one is never silent:
 //! see [`Flag`].
 
+mod check;
 mod eval;
 mod report;
 mod variables;
 
 use std::sync::Arc;
 
+pub use check::{Check, Checks, Finding, Findings, View};
 pub use report::{Event, Flag, Message};
 
 use crate::body::{self, Processor};
@@ -26,6 +28,7 @@ use crate::request::{self, Head, Names, Request};
 use crate::seclang::BodyProcessor;
 use crate::tx;
 
+use check::Found;
 use eval::{Run, State};
 use report::Flags;
 use variables::{Body, NoVariables};
@@ -42,7 +45,8 @@ pub struct Limits {
     /// multiMatch every result of a value that matches counts.
     pub matches: usize,
     /// How many events are kept, those of flags included. The first event of each [`Flag`]
-    /// is always kept, also when there is no room.
+    /// is always kept, also when there is no room. The findings of checks are counted
+    /// apart, up to the same number.
     pub events: usize,
     /// Bytes of the names and values that `MATCHED_VARS` keeps for one rule.
     pub matched: usize,
@@ -76,6 +80,7 @@ pub struct Engine {
     program: Program,
     names: Names,
     limits: Limits,
+    checks: Checks,
 }
 
 impl Engine {
@@ -86,7 +91,15 @@ impl Engine {
             program,
             names,
             limits,
+            checks: Checks::default(),
         }
+    }
+
+    /// The same engine with these checks.
+    #[must_use]
+    pub fn with_checks(mut self, checks: Checks) -> Self {
+        self.checks = checks;
+        self
     }
 
     #[must_use]
@@ -134,6 +147,7 @@ pub struct Transaction {
     engine: Arc<Engine>,
     request: Request,
     state: State,
+    found: Found,
 }
 
 impl Transaction {
@@ -151,6 +165,7 @@ impl Transaction {
             engine,
             request,
             state,
+            found: Found::default(),
         }
     }
 
@@ -175,9 +190,21 @@ impl Transaction {
 
     fn run(&mut self, phase: usize, body: &Body<'_>) {
         let Engine {
-            program, limits, ..
+            program,
+            limits,
+            checks,
+            ..
         } = &*self.engine;
         Run::new(program, limits, &self.request, body, &mut self.state).phase(phase);
+        check::run(
+            checks,
+            phase,
+            self.request.view(body.bytes),
+            body,
+            self.state.choice,
+            &mut self.found,
+            limits,
+        );
     }
 
     /// What was reported so far, in order.
@@ -186,10 +213,16 @@ impl Transaction {
         self.state.report.events()
     }
 
-    /// Whether this was seen in the request so far.
+    /// What the checks told so far, in order.
+    #[must_use]
+    pub fn findings(&self) -> &[Finding] {
+        &self.found.list
+    }
+
+    /// Whether this was seen in the request so far, by the rules or by a check.
     #[must_use]
     pub fn has(&self, flag: Flag) -> bool {
-        self.state.report.has(flag)
+        self.state.report.has(flag) || self.found.flags.has(flag)
     }
 
     /// The TX variable `name`, in any case, if it is set.

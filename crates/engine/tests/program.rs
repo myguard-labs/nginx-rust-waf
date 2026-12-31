@@ -249,6 +249,34 @@ SecRule ARGS "@pmFromFile words.data " "id:2,phase:2,pass""#,
 }
 
 #[test]
+fn pm_from_file_reads_each_file_that_its_argument_names() {
+    let mut files = MemoryLoader::default();
+    files.insert("one.data", b"alpha\n".to_vec());
+    files.insert("two.data", b"beta".to_vec());
+    let program = program_with(
+        r#"SecRule ARGS "@pmFromFile one.data two.data" "id:1,phase:2,pass"
+SecRule ARGS "@pmf  two.data   one.data " "id:2,phase:2,pass""#,
+        &files,
+    );
+    assert_eq!(program.refused(), []);
+    for link in 0..2 {
+        let Some(Matcher::Compiled(operator)) = program.matcher(link) else {
+            panic!("not compiled");
+        };
+        for word in ["alpha", "beta"] {
+            assert!(
+                operator.call(word.as_bytes(), None).matched,
+                "{link} {word}"
+            );
+        }
+        // The last line of a file does not run into the first of the next.
+        assert!(!operator.call(b"gamma", None).matched);
+    }
+    // Each file is kept once, whatever the number of rules that name it.
+    assert_eq!(program.rules().data.len(), 2);
+}
+
+#[test]
 fn chains_share_the_steps_that_they_start_with() {
     let program = program(
         r#"SecRule ARGS "@rx a" "id:1,phase:2,pass,t:none,t:urlDecodeUni,t:lowercase"

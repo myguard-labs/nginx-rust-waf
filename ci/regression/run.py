@@ -279,6 +279,7 @@ class Engine:
         self.timeout = timeout
         self.proc = None
         self.pending = b""
+        self.left_out = set()  # what the answers of one case name as left out
         self.errors = tempfile.TemporaryFile()  # noqa: SIM115, run_part closes it
 
     def start(self):
@@ -371,6 +372,9 @@ def judge(stages, engine):
         if not found:
             engine.stop()
             raise RuntimeError(f"engine answered {answer[:200]!r}")
+        for word in answer.split()[1:]:
+            if word.startswith("left_out="):
+                engine.left_out.update(word[9:].split(","))
         ids = set() if found[1] == "-" else {int(i) for i in found[1].split(",")}
         missing = [i for i in want if i not in ids]
         extra = [i for i in deny if i in ids]
@@ -381,7 +385,7 @@ def judge(stages, engine):
     return "pass", ""
 
 
-def run_part(jobs, command, start_timeout, timeout):
+def run_part(jobs, command, start_timeout, timeout, left_out):
     engine = Engine(command, start_timeout, timeout)
     results, errors = {}, 0
     try:
@@ -390,12 +394,15 @@ def run_part(jobs, command, start_timeout, timeout):
             if errors >= MAX_RESTARTS:
                 results[case] = ("error", "not run: the engine failed too often")
                 continue
+            engine.left_out = set()
             try:
                 results[case] = judge(stages, engine)
             except (OSError, RuntimeError) as failure:
                 errors += 1
                 engine.stop()
                 results[case] = ("error", str(failure))
+            if engine.left_out:
+                left_out[case] = ",".join(sorted(engine.left_out))
         try:
             engine.finish()
         except (OSError, RuntimeError) as failure:
@@ -527,12 +534,14 @@ def main(argv=None):
         files, cases = load_cases(args.crs.resolve())
         results, jobs = prepare(cases)
         parts = max(1, args.jobs)
+        left_out = {}
         with tempfile.TemporaryDirectory() as work:
             command = shlex.split(args.engine) + [str(write_rules(args.crs.resolve(), work,
                                                              args.unicode_map))]
             with concurrent.futures.ThreadPoolExecutor(parts) as pool:
                 for done in pool.map(
-                        lambda part: run_part(part, command, args.start_timeout, args.timeout),
+                        lambda part: run_part(part, command, args.start_timeout, args.timeout,
+                                          left_out),
                         [jobs[i::parts] for i in range(parts)]):
                     results.update(done)
         counts = Counter(verdict for verdict, _ in results.values())
@@ -540,6 +549,9 @@ def main(argv=None):
               f"pass={counts['pass']} fail={counts['fail']} skip={counts['skip']} "
               f"error={counts['error']}; {time.monotonic() - started:.1f} s, "
               f"{parts} engines, load {load:.1f}")
+        # Not part of the expectation, but never hidden.
+        for case in sorted(left_out, key=order):
+            print(f"regression: {case}: the engine left out: {left_out[case]}")
         broken = [f"{case}: {results[case][1]}" for case in sorted(results, key=order)
                   if results[case][0] == "error"]
         # An engine that died or hung is never a result to expect.

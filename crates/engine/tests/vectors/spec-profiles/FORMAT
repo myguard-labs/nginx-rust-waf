@@ -1,0 +1,27 @@
+Copyright (C) 2026 Thijs Eilander
+SPDX-License-Identifier: BSD-2-Clause
+
+The rules that libmodsecurity 3.0.19 reports for request-side behaviour that the
+SecLang specification (https://seclang.org/) describes. The rules are our own.
+profiles.tv is written by ci/reference/run.sh update; do not edit it by hand.
+The cases are in ci/reference/spec_profiles.py.
+
+A case is the lines from "case" up to the next "case" or the end of the file.
+Lines starting with "#" are comments.
+
+    case NAME                      unique, the rest of the line
+    rule TEXT                      one line of the rule file, in order
+    request METHOD URI VERSION     VERSION as "1.1"
+    header NAME VALUE              VALUE is the rest of the line
+    body TEXT                      the rest of the line, absent when empty
+    body-crlf TEXT                 instead of body: line ends CR LF, each written
+                                   as the characters \r\n
+    ids ID...                      the rules that reported, in order; "ids"
+                                   alone when none did
+
+The rule file starts with "SecRuleEngine On" and "SecRequestBodyAccess On". The
+client address is 127.0.0.1. Phase 1 runs, then phase 2 with the body.
+
+known-differences (written by hand) names the cases where the engine must not
+give the result of the vector: "case name | reason", and below it, after four
+blanks, the "ids" line of the engine. An entry that stops being true fails.

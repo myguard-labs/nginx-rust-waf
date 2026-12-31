@@ -959,11 +959,56 @@ fn data_files_with_one_name_keep_their_own_bytes() {
         .iter()
         .map(|link| {
             let operator = &rules.operators[link.operator.unwrap() as usize];
-            &rules.data[operator.data.unwrap() as usize].bytes[..]
+            let file = rules.indexes.get(operator.data.unwrap())[0];
+            &rules.data[file as usize].bytes[..]
         })
         .collect();
     assert_eq!(bytes, [b"a", b"b", b"b"]);
     assert_eq!(rules.data.len(), 2);
+}
+
+#[test]
+fn a_second_data_file_that_is_missing_is_an_error_with_its_line() {
+    let files: MemoryLoader = [("one.data", "alpha\n")].into_iter().collect();
+    let text = b"# rules\nSecRule ARGS \"@pmFromFile one.data  two.data\" \"id:1,phase:2,pass\"\n";
+    let error = run(text, &files).unwrap_err();
+    assert_eq!((&*error.file, error.line), ("main.conf", 2), "{error}");
+    assert!(
+        error.message.starts_with("cannot read two.data:"),
+        "{error}"
+    );
+}
+
+/// As libmodsecurity: blanks split the names for `@pmFromFile` only.
+#[test]
+fn ip_match_from_file_takes_one_name() {
+    let text = b"SecRule ARGS \"@ipMatchFromFile a b\" \"id:1,phase:2,pass\"\n";
+    let files: MemoryLoader = [("a", "10.0.0.1\n"), ("b", "10.0.0.2\n")]
+        .into_iter()
+        .collect();
+    let text = std::str::from_utf8(text).unwrap();
+    let error = with(&everything(), text, &files).unwrap_err();
+    assert!(error.message.starts_with("cannot read a b:"), "{error}");
+}
+
+#[test]
+fn a_ctl_takes_the_body_processors_that_libmodsecurity_has() {
+    let rule = |value: &str| {
+        format!("SecRule ARGS \"a\" \"id:1,phase:1,pass,ctl:requestBodyProcessor={value}\"\n")
+    };
+    for value in ["XML", "xml", "Json", "UrlEncoded"] {
+        assert_eq!(loaded(&rule(value)).report.skips, [], "{value}");
+    }
+    for value in ["MULTIPART", "multipart", "MultiPart", "XMLx"] {
+        let of = loaded(&rule(value));
+        assert_eq!(of.rules.len(), 0, "{value}");
+        let [skip] = &of.report.skips[..] else {
+            panic!("{value}: {:?}", of.report.skips);
+        };
+        assert_eq!(skip.reason, Unsupported::Ctl, "{value}");
+        assert!(skip.item.ends_with(value), "{value}: {}", skip.item);
+        assert_eq!((&*skip.file, skip.line), ("main.conf", 1), "{value}");
+    }
 }
 
 /// An update reads its list to the end, also after a variable that is not supported.

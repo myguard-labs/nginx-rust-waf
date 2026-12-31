@@ -581,7 +581,8 @@ impl<'b> Sink<'b> for Count {
     fn flag(&mut self, _: Flag) {}
 }
 
-/// Twice the body takes about twice the time; square growth would be four times.
+/// Eight times the body takes about eight times the time; square growth would be 64
+/// times. A smaller step does not tell the two apart on a busy host.
 #[test]
 fn the_time_grows_with_the_body() {
     let open = Limits {
@@ -628,7 +629,7 @@ fn the_time_grows_with_the_body() {
         }),
     ];
     for (shape, body) in shapes {
-        let (small, large) = (body(8192), body(16384));
+        let (small, large) = (body(2048), body(16384));
         // An error near the start would leave nothing to time.
         let end = match shape {
             "never closed" => Err(Error::Json("the text ends too early")),
@@ -639,11 +640,17 @@ fn the_time_grows_with_the_body() {
             assert_eq!(result, end, "{shape}");
         }
         let mut best = [Duration::MAX; 2];
-        for _ in 0..9 {
-            best[0] = best[0].min(time(&small));
+        // The small body eight times in a row: both measurements are about as long.
+        // More rounds while the ratio is over the limit; square growth stays over it.
+        let mut ratio = f64::MAX;
+        for round in 1..=50 {
+            best[0] = best[0].min((0..8).map(|_| time(&small)).sum());
             best[1] = best[1].min(time(&large));
+            ratio = 8.0 * best[1].as_secs_f64() / best[0].as_secs_f64().max(1e-9);
+            if round >= 9 && ratio <= 20.0 {
+                break;
+            }
         }
-        let ratio = best[1].as_secs_f64() / best[0].as_secs_f64().max(1e-9);
-        assert!(ratio < 3.0, "{shape}: {ratio:.1} times the time");
+        assert!(ratio <= 20.0, "{shape}: {ratio:.1} times the time");
     }
 }

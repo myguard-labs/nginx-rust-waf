@@ -11,8 +11,7 @@ use super::error::{Error, Unsupported, show};
 use super::pool::{Id, Interner, index32};
 use super::read::Place;
 use super::rules::{
-    Ctl, Data, Effect, EffectList, IndexList, Link, Meta, RuleSet, Selector, Target, TargetList,
-    Text,
+    Ctl, Data, Effect, EffectList, Link, Meta, RuleSet, Selector, Target, TargetList, Text,
 };
 use super::support::{Name, Var};
 use super::target::{Pieces, literal_text};
@@ -126,7 +125,7 @@ pub(crate) fn finish(mut builder: Builder<'_, '_>) -> Result<Loaded, Error> {
 
     let mut target_lists = Interner::<TargetList, Target>::new();
     let mut effect_lists = Interner::<EffectList, Effect>::new();
-    let mut indexes = Interner::<IndexList, u32>::new();
+    let mut indexes = std::mem::replace(&mut builder.indexes, Interner::new());
     let mut links = Vec::with_capacity(old.len());
     let mut effects = Vec::new();
     let mut unused = Vec::new();
