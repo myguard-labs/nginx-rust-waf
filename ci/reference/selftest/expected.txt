@@ -1,0 +1,6 @@
+ids=- scores=-
+ids=- scores=-
+ids=1,2 scores=inbound_anomaly_score_pl1:5,xss_score:2
+ids=1,2,4 scores=inbound_anomaly_score_pl1:5,xss_score:2
+ids=3 scores=-
+ids=6 scores=-

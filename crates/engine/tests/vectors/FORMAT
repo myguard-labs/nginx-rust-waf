@@ -1,0 +1,26 @@
+Copyright (C) 2026 Thijs Eilander
+SPDX-License-Identifier: BSD-2-Clause
+
+Results of libmodsecurity 3.0.19, written by ci/reference/run.sh update.
+Do not edit by hand.
+
+One case per line, fields separated by one space. Lines starting with "#"
+are comments.
+
+A field is "-" for no bytes, or chunks joined by ",". A chunk is HEX (lower
+case) or HEX*COUNT, the bytes of HEX repeated COUNT times. The value is all
+chunks in order.
+
+t/NAME.tv, transformation t:NAME:
+
+    input output
+
+op/NAME.tv, operator @NAME, without negation:
+
+    argument data input match [capture...]
+
+"data" is the content of the file a @pmFromFile argument names, else "-".
+"match" is 1 or 0. The captures are TX.0, TX.1, ... as a rule with "capture"
+gets them; "!" is a number that was not set, up to the last one that was.
+
+No Unicode map is configured (no SecUnicodeMapFile).

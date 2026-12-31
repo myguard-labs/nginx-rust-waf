@@ -1,0 +1,6 @@
+# libmodsecurity 3.0.19, unconditionalMatch. Format: ../FORMAT. Written by ci/reference/run.sh.
+- - - 1
+- - 61 1
+- - 00 1
+- - ff 1
+- - 61*4096 1
