@@ -259,16 +259,33 @@ leak or cycle pool leak must fail. A module built with the Cargo feature
 the state that waits for the body and the copy of a body. The request must pass, with a
 line in the log. Allocations inside the engine are not forced. A release build refuses the
 feature. Valgrind runs a short mix of requests, for leaks on the Rust heap and memory
-errors; a planted leak must fail it.
+errors; a planted leak must fail it. It runs an nginx of the same version built with
+`NGX_DEBUG_PALLOC`, where each pool allocation is a `malloc` of its own, so an access past
+the end of one is seen. A copy of the module that writes one byte past such an allocation
+must fail there, and passes with the normal nginx.
+
+The [ASan test](../ci/module-asan-test.sh), `ci/run.sh module-asan-test`, builds nginx with
+Clang and the module with the pinned nightly Rust, both with AddressSanitizer and with one
+runtime, linked statically into nginx. nginx has `NGX_DEBUG_PALLOC` here too. It sends the
+same mix of requests as the Valgrind run, with the CRS, and LeakSanitizer checks at the end.
+A planted overflow in a copy of the module must be reported. It needs
+`ci/install-tools.sh asan` and `ci/run.sh nginx` first.
+
+The stage `ci/run.sh analyze` runs `gcc -fanalyzer` over the C of the module,
+[`request.c`](../crates/module/src/request.c), with warnings as errors. A copy with a
+planted null dereference and leak must fail.
 
 ## What CI checks
 
-- **Build and test** checks the engine dependency boundary and its negative
-  control, runs the engine test command and Clippy, builds the pinned nginx and
-  release module, then checks the exports, loader behaviour, directives and leaks, with
-  the default compiler and again with Clang (`WAF_CC=clang`). A planted warning must stop
-  each nginx build. It also compiles the engine alone for Windows GNU and
-  FreeBSD. That is a compile check: nothing runs on those systems.
+- **Engine** checks the engine dependency boundary and its negative control, runs
+  the engine test command, compiles the benchmarks, and compiles the engine alone for
+  Windows GNU and FreeBSD. That is a compile check: nothing runs on those systems.
+- **Module** builds the pinned nginx and the release module, then checks the exports,
+  loader behaviour, directives and leaks. It runs as two jobs side by side, one with the
+  default compiler (GCC) and one with Clang (`WAF_CC=clang`). A planted warning must stop
+  each nginx build. The GCC job also runs Clippy on the workspace and the static analyser
+  over the C of the module.
+- **AddressSanitizer** runs the ASan test described above, in a job of its own.
 - **Linters** check Rust formatting, shell scripts, YAML, workflows and spelling,
   scan for secrets, and run a self-test with planted faults.
 - **Fuzz replay** builds the fuzz targets with a pinned nightly Rust and runs
@@ -286,10 +303,10 @@ errors; a planted leak must fail it.
   CodeQL to establish the default-branch baseline.
 
 The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and manual
-dispatch. The `gate` job requires success from all six jobs. Run `ci/run.sh`
-with no arguments for the local stages after installing
-`build lint deny fuzz cross` with `ci/install-tools.sh`. GitHub
-runs CodeQL separately from those local stages.
+dispatch. The `gate` job requires success from all eight jobs; the module job must pass with
+both compilers. Run `ci/run.sh` with no arguments for the local stages after installing
+`build lint deny fuzz cross` with `ci/install-tools.sh`. GitHub runs CodeQL separately from
+those local stages.
 The CRS regression is not one of the default stages: install `regression` and
 run `ci/run.sh regression`.
 

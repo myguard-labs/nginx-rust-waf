@@ -5,11 +5,12 @@
 # Installs what a bare runner may lack. Third-party actions are not allowed in this
 # organisation, so downloads are pinned in .github/versions.env.
 #
-#   ci/install-tools.sh <build|rust|lint|deny|fuzz|i686|cross|coverage|regression>...
+#   ci/install-tools.sh <build|rust|lint|deny|fuzz|asan|i686|cross|coverage|regression>...
 #
 # build: what nginx, the module and their tests need from Debian, and the pinned Rust.
 # rust: the pinned Rust only. lint: the pinned Rust and the linters. deny: cargo-deny.
-# fuzz: the pinned Rust and nightly. i686: the 32-bit target. coverage: cargo-llvm-cov.
+# fuzz: the pinned Rust and nightly. asan: those, what build installs and the sanitizer
+# runtime of clang, for ci/module-asan-test.sh. i686: the 32-bit target. coverage: cargo-llvm-cov.
 # regression: what ci/reference and ci/regression need from Debian.
 # cross: the Rust targets of the cross-engine stage.
 set -euo pipefail
@@ -134,6 +135,14 @@ install_fuzz() {
     rustup toolchain install --no-self-update --profile minimal "$RUST_NIGHTLY_VERSION"
 }
 
+install_asan() {
+    install_build
+    # Debian and Ubuntu have the sanitizer runtimes of clang in a package of their own.
+    echo 'int main(void){return 0;}' | clang -fsanitize=address -x c - -o "$tmp/asan" 2>/dev/null ||
+        apt_install "libclang-rt-$(clang -dumpversion | cut -d. -f1)-dev"
+    rustup toolchain install --no-self-update --profile minimal "$RUST_NIGHTLY_VERSION"
+}
+
 install_i686() {
     local packages=()
     echo 'int main(void){return 0;}' | cc -m32 -x c - -o "$tmp/m32" 2>/dev/null || packages+=(gcc-multilib)
@@ -176,7 +185,7 @@ install_coverage() {
     rustup component add llvm-tools-preview
 }
 
-[ "$#" -gt 0 ] || { echo "usage: $0 <build|rust|lint|deny|fuzz|i686|cross|coverage|regression>..." >&2; exit 2; }
+[ "$#" -gt 0 ] || { echo "usage: $0 <build|rust|lint|deny|fuzz|asan|i686|cross|coverage|regression>..." >&2; exit 2; }
 for part in "$@"; do
     declare -F "install_$part" >/dev/null || { echo "error: cannot install $part" >&2; exit 2; }
     "install_$part"
