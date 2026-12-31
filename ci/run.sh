@@ -9,10 +9,10 @@
 #
 # Stages: fmt, lint, selftest, deny, engine-deps, unit, bench-build, fuzz-replay,
 # selftest-fuzz, cross-engine, nginx, nginx-werror, analyze, clippy, build, symbols, load,
-# module-test, module-leak-test, live-test. Not run without their name: module-asan-test, fuzz, unit-i686, coverage,
+# module-test, module-leak-test, module-client-test, live-test. Not run without their name: module-asan-test, fuzz, unit-i686, coverage,
 # regression, nginx-pin.
-# regression runs the CRS regression cases against libmodsecurity and against our engine
-# (ci/regression).
+# regression runs the CRS regression cases against libmodsecurity and against our engine,
+# and compares what each of them refuses (ci/regression).
 # unit, unit-i686, coverage, module-test, module-leak-test and live-test fetch the pinned
 # CRS and set WAF_CRS_DIR to it.
 # WAF_CC=clang builds nginx and the module with that compiler, in directories of their own.
@@ -23,10 +23,12 @@
 # FUZZ_TIMEOUT (10) is the limit in seconds for one input. A target's output stays in
 # .build/fuzz-logs/, because it has the failing input; FUZZ_SHOW_OUTPUT=1 prints it.
 # analyze runs the static analyser of gcc over the C of the module.
-# nginx-werror, analyze, clippy, build, load, module-test, module-leak-test and live-test need the
-# nginx stage first; symbols, load, module-test, module-leak-test and live-test the build.
-# live-test needs python3 and a curl with HTTP/2. module-leak-test fetches
-# nginx-module-testkit.
+# nginx-werror, analyze, clippy, build, load, module-test, module-leak-test, module-client-test and
+# live-test need the nginx stage first; symbols, load, module-test, module-leak-test,
+# module-client-test and live-test the build.
+# live-test and module-client-test need python3 and a curl with HTTP/2, module-client-test also
+# eu-stack. REFUSE=1 is reserved for future refusal coverage. module-leak-test and
+# module-client-test fetch nginx-module-testkit.
 # lint is lint-shellcheck, -yamllint, -actionlint, -zizmor, -workflows, -gitleaks and
 # -codespell, which can be named too. clippy-engine needs no nginx.
 # ci/install-tools.sh installs what a stage needs.
@@ -177,6 +179,8 @@ stage_regression() {
     ./ci/regression/run.sh
     REGRESSION_ENGINE="$engine" EXPECTED=ci/regression/expected-waf-engine.txt \
         ./ci/regression/run.sh
+    REGRESSION_ENGINE="$engine" EXPECTED=ci/regression/expected-decisions.txt \
+        ./ci/regression/run.sh decisions
 }
 
 # A report, never a gate on a percentage.
@@ -434,6 +438,11 @@ stage_module_leak_test() {
     ./ci/module-leak-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR"
 }
 
+# Slow, aborted and cancelled requests, and a soak under a hang guard.
+stage_module_client_test() {
+    ./ci/module-client-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
+}
+
 # nginx and the module with AddressSanitizer, built by the script itself.
 stage_module_asan_test() {
     use_crs
@@ -447,7 +456,7 @@ stage_live_test() {
 }
 
 if [ "$#" -eq 0 ]; then
-    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz cross-engine nginx nginx-werror analyze clippy build symbols load module-test module-leak-test live-test
+    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz cross-engine nginx nginx-werror analyze clippy build symbols load module-test module-leak-test module-client-test live-test
 fi
 for stage in "$@"; do
     declare -F "stage_${stage//-/_}" >/dev/null || { echo "error: no stage $stage" >&2; exit 2; }

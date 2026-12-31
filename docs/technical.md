@@ -338,7 +338,8 @@ planted null dereference and leak must fail.
   says at its top what it checks. A failing input is not printed unless
   `FUZZ_SHOW_OUTPUT` is 1.
 - **CRS regression** runs the request-side cases of the pinned rule set against
-  libmodsecurity 3.0.19 and compares each result with a committed expectation
+  libmodsecurity 3.0.19 and compares each result with a committed expectation.
+  It also compares what the engine and libmodsecurity refuse with blocking on
   ([`ci/regression`](../ci/regression/README.md)).
 - **Dependency scanning** runs `cargo-deny` on the locked workspace against
   [`deny.toml`](../deny.toml).
