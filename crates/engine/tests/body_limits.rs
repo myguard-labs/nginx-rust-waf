@@ -10,10 +10,11 @@ mod body_support;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
+use body_support::Outcome;
 use body_support::adapters::{self, Adapter, NotImplemented};
 use body_support::compare::{compare, parse_pieces};
 use body_support::vectors::{Vector, load};
-use body_support::{Input, Limits, Outcome, XmlIntoArgs};
+use waf_engine::body::{self, Bytes, File, Flag, Processor, Sink};
 
 /// Every position up to 200 bytes, then about 50 spread over the rest.
 fn cuts(len: usize) -> Vec<usize> {
@@ -74,20 +75,29 @@ fn multipart_split() {
 }
 
 #[test]
-#[ignore = "xml parser not implemented"]
 fn xml_split() {
     split_type("xml", adapters::xml);
 }
 
-/// The fastest of several runs, the two sizes in turn so that load on the host
-/// hits both.
+/// How many times the time of the small body the large one takes, from the fastest
+/// of several rounds. The two sizes are timed in turn, so that load on the host
+/// hits both. The small body is parsed twice in a row: both measurements are then
+/// about as long, so one is no more likely than the other to run undisturbed or on
+/// a fast core from start to end. While the ratio is over the limit there are more
+/// rounds, which bring both times down to what the parser needs; square growth
+/// stays over it.
 fn fastest(mut time: impl FnMut(&[u8]) -> Duration, small: &[u8], large: &[u8]) -> f64 {
     let mut best = [Duration::MAX; 2];
-    for _ in 0..7 {
-        best[0] = best[0].min(time(small));
+    let mut ratio = f64::MAX;
+    for round in 1..=50 {
+        best[0] = best[0].min(time(small) + time(small));
         best[1] = best[1].min(time(large));
+        ratio = 2.0 * best[1].as_secs_f64() / best[0].as_secs_f64().max(1e-9);
+        if round >= 9 && ratio <= MAX_RATIO {
+            break;
+        }
     }
-    best[1].as_secs_f64() / best[0].as_secs_f64().max(1e-9)
+    ratio
 }
 
 /// Twice the input may take about twice the time. Square growth gives 4.
@@ -110,29 +120,56 @@ fn scaling(
     Ok(())
 }
 
-/// No limit is in the way of a large body.
-fn open_limits() -> Limits {
-    Limits {
-        body: 1 << 30,
-        no_files: 1 << 30,
-        arguments: 1 << 30,
-        xml_into_args: XmlIntoArgs::Off,
-        ..Limits::default()
+/// Counts and keeps nothing, so that only the parser is timed. A sink that keeps
+/// copies of what it gets adds allocations and page faults, and their cost grows
+/// faster than the body does when the host is busy.
+struct Count(usize);
+
+impl<'b> Sink<'b> for Count {
+    fn argument(&mut self, name: Bytes<'b, '_>, value: Bytes<'b, '_>) {
+        self.0 += black_box(name.len() + value.len());
+    }
+    fn file(&mut self, file: File<'b, '_>) {
+        black_box(file);
+    }
+    fn filename(&mut self, name: Bytes<'b, '_>, filename: Bytes<'b, '_>) {
+        black_box((name, filename));
+    }
+    fn part_header(&mut self, name: Bytes<'b, '_>, line: Bytes<'b, '_>) {
+        black_box((name, line));
+    }
+    fn xml_text(&mut self, text: Bytes<'b, '_>) {
+        black_box(text);
+    }
+    fn xml_attribute(&mut self, value: Bytes<'b, '_>) {
+        black_box(value);
+    }
+    fn flag(&mut self, flag: Flag) {
+        black_box(flag);
     }
 }
 
-fn scale(adapter: Adapter, content_type: &str, shape: &str, body: impl Fn(usize) -> Vec<u8>) {
+fn scale(processor: Processor, content_type: &str, shape: &str, body: impl Fn(usize) -> Vec<u8>) {
+    // No limit is in the way of a large body.
+    let open = body::Limits {
+        arguments: usize::MAX,
+        no_files: usize::MAX,
+        ..body::Limits::default()
+    };
     let time = |bytes: &[u8]| {
-        let input = Input {
-            content_type: Some(content_type.as_bytes()),
-            chunks: &[bytes],
-            limits: open_limits(),
-        };
+        let mut sink = Count(0);
         let start = Instant::now();
-        let out = adapter(black_box(&input)).expect("a parser");
+        let result = body::parse(
+            processor,
+            content_type.as_bytes(),
+            black_box(bytes),
+            &open,
+            &mut sink,
+        );
         let spent = start.elapsed();
         // A refused body would be timed as fast.
-        assert!(!black_box(&out).error, "{shape}: the body was refused");
+        assert!(black_box(result).is_ok(), "{shape}: the body was refused");
+        black_box(sink.0);
         spent
     };
     if let Err(failure) = scaling(body, 4096, time) {
@@ -152,7 +189,7 @@ fn wrap(head: &str, unit: impl Fn(usize) -> String, tail: &str, n: usize) -> Vec
 #[test]
 fn form_scaling() {
     let ct = "application/x-www-form-urlencoded";
-    let run = |shape, body: &dyn Fn(usize) -> Vec<u8>| scale(adapters::form, ct, shape, body);
+    let run = |shape, body: &dyn Fn(usize) -> Vec<u8>| scale(Processor::Form, ct, shape, body);
     run("many pairs", &|n| {
         wrap("", |i| format!("a{i}=%41+&"), "", n)
     });
@@ -165,7 +202,7 @@ fn form_scaling() {
 #[test]
 fn json_scaling() {
     let ct = "application/json";
-    let run = |shape, body: &dyn Fn(usize) -> Vec<u8>| scale(adapters::json, ct, shape, body);
+    let run = |shape, body: &dyn Fn(usize) -> Vec<u8>| scale(Processor::Json, ct, shape, body);
     run("many elements", &|n| {
         wrap("[", |_| "1234567,".into(), "1]", n)
     });
@@ -180,7 +217,7 @@ fn json_scaling() {
 #[test]
 fn multipart_scaling() {
     let ct = "multipart/form-data; boundary=XyZ";
-    let run = |shape, body: &dyn Fn(usize) -> Vec<u8>| scale(adapters::multipart, ct, shape, body);
+    let run = |shape, body: &dyn Fn(usize) -> Vec<u8>| scale(Processor::Multipart, ct, shape, body);
     let part = "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n";
     run("many parts", &|n| {
         wrap("", |_| format!("{part}v\r\n"), "--XyZ--\r\n", n)
@@ -220,7 +257,7 @@ fn multipart_dash_boundary_scaling() {
     let head = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n");
     let tail = format!("\r\n--{boundary}--\r\n");
     let run = |shape, line: String| {
-        scale(adapters::multipart, &ct, shape, |n| {
+        scale(Processor::Multipart, &ct, shape, |n| {
             wrap(&head, |_| line.clone(), &tail, n / 4)
         });
     };
@@ -230,10 +267,9 @@ fn multipart_dash_boundary_scaling() {
 }
 
 #[test]
-#[ignore = "xml parser not implemented"]
 fn xml_scaling() {
     let ct = "text/xml";
-    let run = |shape, body: &dyn Fn(usize) -> Vec<u8>| scale(adapters::xml, ct, shape, body);
+    let run = |shape, body: &dyn Fn(usize) -> Vec<u8>| scale(Processor::Xml, ct, shape, body);
     run("many elements", &|n| {
         wrap("<a>", |_| "<b>t</b>".into(), "</a>", n)
     });
@@ -242,6 +278,23 @@ fn xml_scaling() {
     });
     run("split text", &|n| {
         wrap("<a>", |_| "x<!---->&amp;".into(), "</a>", n)
+    });
+    run("line ends", &|n| wrap("<a>", |_| "\r\nx".into(), "</a>", n));
+    run("references in one value", &|n| {
+        wrap("<a b='", |_| "&amp;\t".into(), "'/>", n)
+    });
+    run("many namespaces", &|n| {
+        wrap("<a", |i| format!(" xmlns:p{i}=\"v\""), "/>", n)
+    });
+    run("characters that start like U+FFFE", &|n| {
+        wrap("<a>", |_| "\u{ff01}\u{fffd}".into(), "</a>", n)
+    });
+    run("two byte encoding", &|n| {
+        let head = "<?xml version='1.0' encoding='EUC-JP'?><a>";
+        let mut body = head.as_bytes().to_vec();
+        body.extend(b"\xa4\xa2\xa1\xc1".repeat(n));
+        body.extend_from_slice(b"</a>");
+        body
     });
 }
 
