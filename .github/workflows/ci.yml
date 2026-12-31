@@ -54,6 +54,18 @@ jobs:
       - run: ci/install-tools.sh fuzz
       - run: ci/run.sh fuzz-replay selftest-fuzz
 
+  regression:
+    name: Build&Test / CRS regression
+    runs-on: ubuntu-latest
+    # About 4 minutes on 4 CPUs in a clean ubuntu:24.04, libmodsecurity built from source.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh regression
+      - run: ci/run.sh regression
+
   security-scanners:
     name: Security Scanners / cargo-deny
     runs-on: ubuntu-latest
@@ -76,7 +88,7 @@ jobs:
   # The one check to require: red when another job failed or did not run.
   gate:
     name: gate
-    needs: [build-test, lint, fuzz, security-scanners, codeql]
+    needs: [build-test, lint, fuzz, regression, security-scanners, codeql]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

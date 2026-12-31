@@ -77,15 +77,21 @@ on today's practical.
   `fuzz/src/bin/<name>.rs`, with inputs in `fuzz/corpus/<name>/` and
   `fuzz/regressions/<name>/`. The one target today tests the fuzzing setup
   itself, because the engine has no code to fuzz yet.
+- **CRS regression** runs the request-side cases of the pinned rule set against
+  libmodsecurity 3.0.19 and compares each result with a committed expectation
+  ([`ci/regression`](../ci/regression/README.md)).
 - **Dependency scanning** runs `cargo-deny` on the locked workspace against
   [`deny.toml`](../deny.toml).
 - **CodeQL** analyses Rust and GitHub Actions. A push to `master` also runs
   CodeQL to establish the default-branch baseline.
 
 The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and manual
-dispatch. The `gate` job requires success from all five jobs. Run `ci/run.sh`
+dispatch. The `gate` job requires success from all six jobs. Run `ci/run.sh`
 with no arguments for the local stages after installing
-`build lint deny fuzz cross` with `ci/install-tools.sh`. GitHub runs CodeQL separately from those local stages.
+`build lint deny fuzz cross` with `ci/install-tools.sh`. GitHub
+runs CodeQL separately from those local stages.
+The CRS regression is not one of the default stages: install `regression` and
+run `ci/run.sh regression`.
 
 The [CI Deep workflow](../.github/workflows/ci-deep.yml) runs monthly and by
 hand. It fuzzes longer, runs the engine tests on 32-bit, publishes a coverage
