@@ -1,0 +1,74 @@
+name: CI
+
+# There is no push trigger: the merge commit has the tested tree only if master did not
+# move after the run. The job names are the check names.
+
+on:
+  pull_request:
+  workflow_dispatch: {}
+
+concurrency:
+  # A run that was started by hand has a group of its own.
+  group: ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Build&Test / Build and test (mainline)
+    # Only GitHub's runners: this is a public repository. ci/run.sh lint checks it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh build
+      - run: ci/run.sh engine-deps unit nginx clippy build symbols load
+
+  lint:
+    name: Lint / Linters
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh lint
+      - run: ci/run.sh fmt lint selftest
+
+  security-scanners:
+    name: Security Scanners / cargo-deny
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh deny
+      - run: ci/run.sh deny
+
+  codeql:
+    name: CodeQL
+    permissions:
+      contents: read
+      security-events: write # the called workflow uploads the results
+    # actionlint does not know the $/ form that zizmor wants.
+    uses: ./.github/workflows/codeql.yml # zizmor: ignore[self-repository]
+
+  # The one check to require: red when another job failed or did not run.
+  gate:
+    name: gate
+    needs: [build-test, lint, security-scanners, codeql]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/tools/gate.sh
+        env:
+          NEEDS: ${{ toJSON(needs) }}

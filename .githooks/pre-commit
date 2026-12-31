@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Thijs Eilander
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Runs "ci/run.sh lint" on what is staged, not on the working tree. A missing tool
+# blocks the commit. Turn it on once per clone:
+#     git config core.hooksPath .githooks
+set -euo pipefail
+
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.local/bin:$PATH"
+cd "$(git rev-parse --show-toplevel)"
+tree="$(mktemp -d)"
+trap 'rm -rf "${tree:?}"' EXIT
+# Before the unset below: a partial commit has an index of its own.
+git checkout-index --all --prefix="$tree/"
+# git gives a hook variables that point at this repository.
+# shellcheck disable=SC2046  # a list of variable names
+unset $(git rev-parse --local-env-vars)
+git -C "$tree" init -q
+git -C "$tree" add --all --force .
+"$tree/ci/run.sh" lint

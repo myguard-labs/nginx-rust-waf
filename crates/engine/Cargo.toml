@@ -1,0 +1,16 @@
+# Copyright (C) 2026 Thijs Eilander
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "waf-engine"
+description = "Rule engine, independent of any web server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No nginx dependency here, ever: `ci/run.sh engine-deps` checks it.
+[dependencies]
+
+[lints]
+workspace = true

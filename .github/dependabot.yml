@@ -1,0 +1,19 @@
+# Weekly pull requests. Nothing merges by itself.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # Both are pinned to one commit of ngx-rust and are moved by hand.
+      - dependency-name: ngx
+      - dependency-name: nginx-sys
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

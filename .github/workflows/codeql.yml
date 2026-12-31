@@ -1,0 +1,50 @@
+name: CodeQL
+
+# ci.yml calls this for a pull request, so that gate covers it. A push to master
+# gives the baseline that pull requests are compared with.
+
+on:
+  workflow_call: {}
+  push:
+    branches: [master]
+  workflow_dispatch: {}
+
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # to upload the results
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The calls into nginx resolve only with the bindings, which need a built nginx.
+      - if: matrix.language == 'rust'
+        run: |
+          ci/install-tools.sh build
+          ci/run.sh nginx
+          source ci/tools/versions-env.sh
+          load_versions_env .github/versions.env
+          echo "NGINX_BUILD_DIR=$PWD/.build/nginx-$NGINX_MAINLINE/objs" >>"$GITHUB_ENV"
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

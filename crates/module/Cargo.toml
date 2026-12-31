@@ -1,0 +1,23 @@
+# Copyright (C) 2026 Thijs Eilander
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "waf-module"
+description = "nginx dynamic module around the rule engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "ngx_http_waf_module"
+crate-type = ["cdylib"]
+
+[dependencies]
+# The same commit as nginx-autocompress-module. Moving it is a deliberate change.
+nginx-sys = { git = "https://github.com/nginx/ngx-rust", version = "0.5.0", rev = "ccd94ccad01acaab8a95e9802d1936b1fc9f43ec" }
+ngx = { git = "https://github.com/nginx/ngx-rust", version = "0.5.0", rev = "ccd94ccad01acaab8a95e9802d1936b1fc9f43ec" }
+waf-engine = { path = "../engine" }
+
+[lints]
+workspace = true
