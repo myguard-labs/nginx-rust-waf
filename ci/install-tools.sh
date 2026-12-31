@@ -5,11 +5,12 @@
 # Installs what a bare runner may lack. Third-party actions are not allowed in this
 # organisation, so downloads are pinned in .github/versions.env.
 #
-#   ci/install-tools.sh <build|rust|lint|deny|fuzz|i686|cross|coverage>...
+#   ci/install-tools.sh <build|rust|lint|deny|fuzz|i686|cross|coverage|regression>...
 #
 # build: what nginx and the module need from Debian, and the pinned Rust.
 # rust: the pinned Rust only. lint: the pinned Rust and the linters. deny: cargo-deny.
 # fuzz: the pinned Rust and nightly. i686: the 32-bit target. coverage: cargo-llvm-cov.
+# regression: what ci/reference and ci/regression need from Debian.
 # cross: the Rust targets of the cross-engine stage.
 set -euo pipefail
 
@@ -141,6 +142,22 @@ install_cross() {
     rustup target add x86_64-pc-windows-gnu x86_64-unknown-freebsd
 }
 
+# No Rust: the engine here is libmodsecurity, built from its release tarball when
+# the installed one is another version.
+install_regression() {
+    local packages=()
+    command -v g++ >/dev/null || packages+=(g++)
+    command -v make >/dev/null || packages+=(make)
+    command -v pkg-config >/dev/null || packages+=(pkg-config)
+    command -v curl >/dev/null || packages+=(curl ca-certificates)
+    command -v git >/dev/null || packages+=(git)
+    python3 -I -c 'import yaml' 2>/dev/null || packages+=(python3-yaml)
+    [ -f /usr/include/pcre2.h ] || packages+=(libpcre2-dev)
+    [ -d /usr/include/libxml2 ] || packages+=(libxml2-dev)
+    [ -d /usr/include/yajl ] || packages+=(libyajl-dev)
+    [ "${#packages[@]}" -eq 0 ] || apt_install "${packages[@]}"
+}
+
 install_coverage() {
     command -v cc >/dev/null || apt_install build-essential
     local name="cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz"
@@ -153,7 +170,7 @@ install_coverage() {
     rustup component add llvm-tools-preview
 }
 
-[ "$#" -gt 0 ] || { echo "usage: $0 <build|rust|lint|deny|fuzz|i686|cross|coverage>..." >&2; exit 2; }
+[ "$#" -gt 0 ] || { echo "usage: $0 <build|rust|lint|deny|fuzz|i686|cross|coverage|regression>..." >&2; exit 2; }
 for part in "$@"; do
     declare -F "install_$part" >/dev/null || { echo "error: cannot install $part" >&2; exit 2; }
     "install_$part"

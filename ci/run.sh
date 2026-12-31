@@ -9,7 +9,8 @@
 #
 # Stages: fmt, lint, selftest, deny, engine-deps, unit, bench-build, fuzz-replay,
 # selftest-fuzz, cross-engine, nginx, nginx-werror, clippy, build, symbols, load. Not run without their name: fuzz,
-# unit-i686, coverage, nginx-pin.
+# unit-i686, coverage, regression, nginx-pin.
+# regression runs the CRS regression cases against libmodsecurity (ci/regression).
 # unit, unit-i686 and coverage fetch the pinned CRS and set WAF_CRS_DIR to it.
 # WAF_CC=clang builds nginx and the module with that compiler, in directories of their own.
 # cross-engine compiles the engine for Windows and FreeBSD (install-tools.sh cross).
@@ -152,6 +153,12 @@ stage_unit_i686() {
 # Benchmarks must compile. Their times mean nothing on a shared runner.
 stage_bench_build() {
     cargo bench --locked --package "$ENGINE" --no-run
+}
+
+# The runner's own checks first, then the CRS cases.
+stage_regression() {
+    ./ci/regression/run.sh selftest
+    ./ci/regression/run.sh
 }
 
 # A report, never a gate on a percentage.
