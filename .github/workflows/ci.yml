@@ -28,9 +28,9 @@ jobs:
       - run: ci/install-tools.sh build cross
       - run: >-
           ci/run.sh engine-deps unit bench-build cross-engine
-          nginx nginx-werror clippy build symbols load module-test live-test
+          nginx nginx-werror clippy build symbols load module-test module-leak-test live-test
       - name: The same nginx build and load test with Clang
-        run: ci/run.sh nginx nginx-werror build symbols load module-test live-test
+        run: ci/run.sh nginx nginx-werror build symbols load module-test module-leak-test live-test
         env:
           WAF_CC: clang
 

@@ -67,6 +67,10 @@ install_build() {
     command -v clang >/dev/null || packages+=(clang libclang-dev)
     [ -f /usr/include/pcre2.h ] || packages+=(libpcre2-dev)
     [ -f /usr/include/zlib.h ] || packages+=(zlib1g-dev)
+    # The leak test: jq, and the headers of the prober of nginx-module-testkit.
+    command -v jq >/dev/null || packages+=(jq)
+    [ -f /usr/include/openssl/ssl.h ] || packages+=(libssl-dev)
+    [ -f /usr/include/nghttp2/nghttp2.h ] || packages+=(libnghttp2-dev)
     [ "${#packages[@]}" -eq 0 ] || apt_install "${packages[@]}"
     install_rust
 }
