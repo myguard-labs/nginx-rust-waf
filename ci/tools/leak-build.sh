@@ -40,8 +40,9 @@ build_testkit() {
     ) || fail "the probe module did not build: $(tail -qn20 "$nginx/"{configure,make}.log 2>/dev/null)"
 }
 
-# build_control <line or nothing>: a debug build of the module from a copy of the working tree,
-# with the line at the start of the inspection of a request. Sets CONTROL_SO.
+# build_control <line or nothing> [line to take out]: a debug build of the module from a copy of
+# the working tree, with the line at the start of the inspection of a request, and without the
+# one line of handler.rs that is the second argument. Sets CONTROL_SO.
 build_control() {
     local copy="$BUILD/control-src" target="$ROOT/target/leak-control${WAF_CC:+-$WAF_CC}" file
     rm -rf "${copy:?}"
@@ -57,6 +58,11 @@ build_control() {
             "$file" >"$file.new"
         mv "$file.new" "$file"
         [ "$(grep -cxF -- "$1" "$file")" -eq 1 ] || fail "no place to plant a leak in handler.rs"
+    fi
+    if [ -n "${2:-}" ]; then
+        [ "$(grep -cxF -- "$2" "$file")" -eq 1 ] || fail "not one line \"$2\" in handler.rs"
+        grep -vxF -- "$2" "$file" >"$file.new"
+        mv "$file.new" "$file"
     fi
     CARGO_TARGET_DIR="$target" cargo build --manifest-path "$copy/Cargo.toml" --locked \
         --package waf-module >"$BUILD/control-build.log" 2>&1 ||

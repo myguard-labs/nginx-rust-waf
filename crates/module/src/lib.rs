@@ -12,6 +12,7 @@ mod body;
 mod conf;
 mod disk;
 mod event;
+mod fail;
 mod handler;
 mod limit;
 mod rate;

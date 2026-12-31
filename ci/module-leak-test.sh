@@ -5,15 +5,17 @@
 # Leak test of the module with the probe of nginx-module-testkit. The probe is a module of its
 # own, loaded beside ours, that reports the descriptors, the cycle pool and the private dirty
 # memory of the worker. An ordinary request, an attack and a request with a body must leave
-# them as they were, many requests must not make them grow, and reloads neither. Planted leaks
-# in a copy of the module show that the test can fail.
+# them as they were, many requests must not make them grow, and reloads neither. A body that
+# is aborted or too large must free its connection, and a failed allocation must let the
+# request pass. Valgrind looks for leaks on the Rust heap. Planted leaks and faults in a copy
+# of the module show that the test can fail.
 #
 #   ci/module-leak-test.sh <nginx> <module.so> <directory of the CRS>
 #
 # <nginx> is the one that ci/run.sh builds. NGINX_BUILD_DIR is set as for the module build.
 # The testkit is fetched at TESTKIT_VERSION, a full commit id, into .build/leak/; nothing of
-# it is part of this repository or of the module. It needs jq and the headers of OpenSSL,
-# zlib and nghttp2. LEAK_LIMIT_SECONDS (600) is the limit for the whole test,
+# it is part of this repository or of the module. It needs jq, Valgrind and the headers of
+# OpenSSL, zlib and nghttp2. LEAK_LIMIT_SECONDS (900) is the limit for the whole test,
 # without the wait for another one with the same compiler.
 set -euo pipefail
 
@@ -26,7 +28,7 @@ mkdir -p "$BUILD"
 # A test that hangs ends here, with its nginx. One test at a time uses BUILD; the test and
 # its nginx do not get the lock.
 if [ -z "${LEAK_GUARDED:-}" ]; then
-    limit="${LEAK_LIMIT_SECONDS:-600}"
+    limit="${LEAK_LIMIT_SECONDS:-900}"
     status=0
     exec 9>"$BUILD.lock"
     flock 9
@@ -82,6 +84,7 @@ http {
     access_log off;
     $TEMP_PATHS
     client_body_buffer_size 4k;
+    client_max_body_size 64k;
     waf_rules_file $RULES;
     server { listen unix:$WORK/up.sock; location / { return 200 'served\n'; } }
     server {
@@ -184,6 +187,76 @@ seen() {
     grep -qF -- "$2" "$WORK/error.log" || fail "$1: no \"$2\" in the error log"
 }
 
+# active <snapshot>: the connections of the worker that are in use, the one of the probe too.
+active() {
+    local total free
+    total="$(field "$1" .connections.total)"
+    free="$(field "$1" .connections.free)"
+    echo "$((total - free))"
+}
+
+# Bodies that never get whole, and one that nginx refuses when a part of it is here.
+FORM='POST /post HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\n'
+CHUNKED="${FORM}Transfer-Encoding: chunked\r\n\r\n"
+printf 'a=%s' "$(head -c 32768 /dev/zero | tr '\0' x)" >"$WORK/part"
+# One chunk of 70000 bytes, over client_max_body_size.
+printf '11170\r\na=%s' "$(head -c 69998 /dev/zero | tr '\0' x)" >"$WORK/over"
+
+# broken <name> <status or nothing> <text in the error log> <live-client argument>...: nginx
+# ends the request and frees its connection, nothing stays, and the next one is served.
+broken() {
+    local what="$1" status="$2" text="$3" before after out tries now was
+    shift 3
+    before="$(probe)"
+    was="$(active "$before")"
+    : >"$WORK/error.log"
+    out="$(timeout 30 python3 -I "$ROOT/ci/tools/live-client.py" raw "$WORK/http.sock" "$@")" ||
+        fail "$what: the client failed"
+    [ "${out##*$'\n'}" = "$status" ] || fail "$what: status \"${out##*$'\n'}\", not \"$status\""
+    for ((tries = 0; ; tries++)); do
+        after="$(probe)"
+        now="$(active "$after")"
+        if [ "$now" = "$was" ] && grep -qF -- "$text" "$WORK/error.log"; then
+            break
+        fi
+        [ "$tries" -lt 100 ] || break
+        sleep 0.1
+    done
+    seen "$what" "$text"
+    [ "$now" = "$was" ] || fail "$what: active connections went from $was to $now"
+    same "after $what" "$before" "$after" \
+        .pid .fds .pool.cycle_used .pool.cycle_blocks .pool.cycle_large .pool.cycle_cleanup
+    [ "$(get /)" = served ] || fail "$what: the next request was not served"
+}
+
+GONE='client prematurely closed connection'
+BAD_CHUNK='client sent invalid chunked body'
+OVER='client intended to send too large chunked body'
+TO_FILE='a client request body is buffered to a temporary file'
+left_early() {
+    broken 'a client that leaves' '' "$GONE" --leave "${FORM}Content-Length: 100\r\n\r\n" 'a=hello'
+}
+broken_late() {
+    broken 'a broken chunk after a good one' 400 "$BAD_CHUNK" "$CHUNKED" '6\r\na=hell\r\n' 'zz\r\n'
+}
+# The client does not wait for the answer, so the count alone shows whether nginx let go.
+broken_and_gone() {
+    broken 'a broken chunk, then the client leaves' '' "$BAD_CHUNK" \
+        --leave "$CHUNKED" '6\r\na=hell\r\n' 'zz\r\n'
+}
+broken_bodies() {
+    left_early
+    broken 'a client that leaves a body in a temporary file' '' "$GONE" \
+        --leave "${FORM}Content-Length: 60000\r\n\r\n" "@$WORK/part"
+    seen 'the body was in a file' "$TO_FILE"
+    broken 'a broken chunk' 400 "$BAD_CHUNK" "$CHUNKED" 'zz\r\nhello\r\n'
+    broken_late
+    broken_and_gone
+    broken 'a chunked body over the limit' 413 "$OVER" "$CHUNKED" "@$WORK/over"
+    broken 'a chunked body that passes the limit later' 413 "$OVER" \
+        "${CHUNKED}4\r\na=hi\r\n" "@$WORK/over"
+}
+
 echo "-- requests, with the CRS"
 printf 'Include %s/crs-setup.conf.example\nInclude %s/rules/*.conf\n' "$CRS" "$CRS" >"$RULES"
 conf "$MODULE_SO"
@@ -195,6 +268,64 @@ run_cases "$WORK/prober.log" || fail "a request left something behind: $(cat "$W
 seen 'the large body' 'a client request body is buffered to a temporary file'
 seen 'the attacks of the cases' 'waf: rule matched [id "941'
 grep -E '^(not )?ok' "$WORK/prober.log"
+
+echo "-- bodies that are aborted or refused"
+broken_bodies
+echo "ok: aborted, broken and too large bodies free their connection and leave nothing"
+
+# The allocations of ours that a request can see fail: the mark in its pool, the state that
+# waits for the body, and the copy of a body that is in a file.
+failed() { # <name> <point> <text in the error log> <curl option>...
+    local what="$1" point="$2" text="$3" before after got
+    shift 3
+    before="$(probe)"
+    : >"$WORK/error.log"
+    got="$(curl -sS --max-time 20 -w ' %{http_code}' "$@" "$URL/?x=$point")" || fail "$what: no answer"
+    [ "$got" = $'served\n 200' ] || fail "$what: the answer was $got"
+    seen "$what" "$text"
+    after="$(probe)"
+    same "after $what" "$before" "$after" \
+        .pid .fds .pool.cycle_used .pool.cycle_blocks .pool.cycle_large .pool.cycle_cleanup
+}
+failures() {
+    failed 'no memory for the mark' fail-mark 'waf: not inspected: no memory'
+    failed 'no memory for the state' fail-state 'waf: not inspected: no memory' \
+        --data-binary "@$WORK/small"
+    failed 'no memory for the copy of a body' fail-copy \
+        'waf: the body is not inspected: no memory for a copy of it' -H 'Expect:' --data-binary "@$WORK/large"
+}
+
+echo "-- failed allocations"
+stop_nginx
+FAILING="$ROOT/target/leak-failure${WAF_CC:+-$WAF_CC}"
+CARGO_TARGET_DIR="$FAILING" cargo build --manifest-path "$ROOT/Cargo.toml" --locked \
+    --package waf-module --features test-alloc-failure >"$BUILD/failure-build.log" 2>&1 ||
+    fail "the module did not build: $(tail -n30 "$BUILD/failure-build.log")"
+conf "$FAILING/debug/libngx_http_waf_module.so"
+start
+failures
+stop_nginx
+echo "ok: each failed allocation lets the request pass, with a log line, and leaves nothing"
+# A module without the feature makes nothing fail, and the test must see that.
+conf "$MODULE_SO"
+start
+status=0
+(failures) >"$WORK/red.log" 2>&1 || status=$?
+if [ "$status" -ne 1 ] || ! grep -qF 'no "waf: not inspected: no memory"' "$WORK/red.log"; then
+    fail "the failure cases passed without forced failures: $(cat "$WORK/red.log")"
+fi
+echo "ok: without the feature those cases fail"
+# Also with debug assertions, which a release profile can turn on.
+for assertions in false true; do
+    if CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=$assertions cargo check \
+        --manifest-path "$ROOT/Cargo.toml" --locked --release --package waf-module \
+        --features test-alloc-failure --target-dir "$FAILING" >"$BUILD/refused.log" 2>&1; then
+        fail "a release build with forced failures was not refused, debug assertions $assertions"
+    fi
+    grep -qF 'for test builds only' "$BUILD/refused.log" ||
+        fail "the release build failed for another reason: $(tail -n20 "$BUILD/refused.log")"
+done
+echo "ok: a release build with forced failures is refused"
 
 echo "-- many requests"
 # The allocator and the caches of the engine settle first.
@@ -237,26 +368,139 @@ master_counts() {
     [[ -L ${fds[0]} && $memory =~ ^[0-9]+$ ]] || fail "cannot read the descriptors and memory of the master"
     echo "${#fds[@]} $memory"
 }
+# Requests one after another until the file $WORK/stop is there, or the test has ended; each
+# result on a line.
+stream() {
+    while [ ! -e "$WORK/stop" ] && kill -0 "$$" 2>/dev/null; do
+        curl -sS --max-time 10 -o /dev/null -w '%{http_code}\n' "$URL$ATTACK" || echo failed
+        curl -sS --max-time 10 -o /dev/null -w '%{http_code}\n' \
+            --data-binary "@$WORK/large" -H 'Expect:' "$URL/" || echo failed
+    done >>"$WORK/stream"
+}
+# under_load <times>: reloads while requests run, then none runs any more.
+under_load() {
+    local pid got
+    rm -f "$WORK/stop"
+    : >"$WORK/stream"
+    stream &
+    pid=$!
+    reloads "$1"
+    : >"$WORK/stop"
+    wait "$pid" || fail "the stream of requests failed"
+    got="$(sort "$WORK/stream" | uniq -c | xargs)"
+    [[ $got =~ ^[0-9]+\ 200$ ]] || fail "not all requests during the reloads were answered: $got"
+}
 # The memory of the master rises over the first reloads, then levels off.
-reloads 15
+under_load 15
 counts="$(master_counts)"
 read -r fds_before memory_before <<<"$counts"
+# One more request, so that both snapshots are of a worker that has had the same.
+reloads 1
 worker_before="$(probe)"
-reloads 10
+under_load 10
+reloads 1
 counts="$(master_counts)"
 read -r fds_after memory_after <<<"$counts"
 worker_after="$(probe)"
 [ "$fds_before" = "$fds_after" ] || fail "the master went from $fds_before to $fds_after descriptors"
 RELOAD_LIMIT=8192
 [ "$((memory_after - memory_before))" -lt "$RELOAD_LIMIT" ] ||
-    fail "the master grew from $memory_before to $memory_after KiB in ten reloads"
-same 'in the worker after ten reloads' "$worker_before" "$worker_after" \
+    fail "the master grew from $memory_before to $memory_after KiB in twelve reloads"
+same 'in the worker after eleven reloads' "$worker_before" "$worker_after" \
     .fds .pool.cycle_used .pool.cycle_blocks .pool.cycle_large .pool.cycle_cleanup
-echo "ok: ten reloads, master $memory_before to $memory_after KiB and $fds_after descriptors"
+dirty_before="$(field "$worker_before" .smaps.private_dirty)"
+dirty_after="$(field "$worker_after" .smaps.private_dirty)"
+[ "$((dirty_after - dirty_before))" -lt "$DIRTY_LIMIT" ] ||
+    fail "the private dirty memory of a new worker grew from $dirty_before to $dirty_after KiB"
+echo "ok: ten reloads under requests, new workers $dirty_before and $dirty_after KiB, master $memory_before to $memory_after KiB and $fds_after descriptors"
 stop_nginx
 if grep -E '\[(alert|crit|emerg)\]' "$WORK/error.log"; then
     fail "nginx logged the above"
 fi
+
+# Valgrind sees a leak on the Rust heap, which the counts of the probe do not show. nginx runs
+# in one process, which frees the configuration when it ends. The modules for it are built to
+# stay loaded then: unloaded, the static data of their libraries would be gone at the check, and
+# what only they point at would count as lost.
+STAY_LOADED='-C link-arg=-Wl,-z,nodelete'
+SUPPRESSIONS="$(dirname "$PROBER")/valgrind.supp"
+# leak_check <module.so>: a short mix of requests under Valgrind. The status is that of
+# Valgrind: 99 when it has found a leak or an error; its report is $WORK/valgrind.log.
+leak_check() {
+    local pid tries status=0 i
+    cat >"$WORK/vg.conf" <<CONF
+load_module $1;
+daemon off;
+master_process off;
+pid $WORK/nginx.pid;
+error_log $WORK/error.log info;
+events {}
+http {
+    access_log off;
+    $TEMP_PATHS
+    client_body_buffer_size 4k;
+    client_max_body_size 64k;
+    waf_rules_file $RULES;
+    server { listen unix:$WORK/up.sock; location / { return 200 'served\n'; } }
+    server {
+        listen unix:$WORK/http.sock;
+        waf on;
+        location / { proxy_pass http://unix:$WORK/up.sock; }
+    }
+}
+CONF
+    : >"$WORK/error.log"
+    rm -f "$WORK/valgrind.log" "$WORK/http.sock" "$WORK/up.sock"
+    valgrind --tool=memcheck --leak-check=full --show-leak-kinds=definite,indirect \
+        --errors-for-leak-kinds=definite,indirect --error-exitcode=99 --keep-debuginfo=yes \
+        --suppressions="$SUPPRESSIONS" --log-file="$WORK/valgrind.log" \
+        "$NGINX" -p "$WORK" -e "$WORK/error.log" -c "$WORK/vg.conf" 2>"$WORK/start.log" 9>&- &
+    pid=$!
+    for ((tries = 0; ; tries++)); do
+        [ ! -S "$WORK/http.sock" ] || [ ! -s "$WORK/nginx.pid" ] || break
+        if [ "$tries" -ge 600 ] || ! kill -0 "$pid" 2>/dev/null; then
+            fail "nginx did not start under Valgrind: $(tail -n5 "$WORK/start.log")"
+        fi
+        sleep 0.2
+    done
+    local post=(curl -sS --fail --max-time 60 -o /dev/null --unix-socket "$WORK/http.sock")
+    for i in 1 2 3; do
+        "${post[@]}" 'http://localhost/?q=hello' ||
+            fail "a request under Valgrind failed"
+        "${post[@]}" "http://localhost$ATTACK" ||
+            fail "a request under Valgrind failed"
+        "${post[@]}" --data-binary "@$WORK/small" http://localhost/ ||
+            fail "a request under Valgrind failed"
+        "${post[@]}" -H 'Expect:' --data-binary "@$WORK/large" http://localhost/ ||
+            fail "a request under Valgrind failed"
+        "${post[@]}" -H 'Content-Type: application/json' --data-binary '{"a":"<script>"}' http://localhost/ ||
+            fail "a request under Valgrind failed"
+        "${post[@]}" -F a=hello -F "f=@$WORK/small" http://localhost/ ||
+            fail "a request under Valgrind failed"
+    done
+    for i in "${FORM}Content-Length: 100\r\n\r\n" "${CHUNKED}zz\r\n"; do
+        timeout 60 python3 -I "$ROOT/ci/tools/live-client.py" raw "$WORK/http.sock" --leave "$i" ||
+            fail "a request under Valgrind failed"
+    done
+    kill -QUIT "$pid"
+    # A guard over this is the limit of the whole test.
+    wait "$pid" || status=$?
+    rm -f "$WORK/nginx.pid"
+    return "$status"
+}
+
+echo "-- Valgrind"
+STAYING="$ROOT/target/leak-valgrind${WAF_CC:+-$WAF_CC}"
+RUSTFLAGS="$STAY_LOADED" CARGO_TARGET_DIR="$STAYING" cargo build \
+    --manifest-path "$ROOT/Cargo.toml" --locked --release --package waf-module \
+    >"$BUILD/valgrind-build.log" 2>&1 ||
+    fail "the module did not build: $(tail -n30 "$BUILD/valgrind-build.log")"
+printf 'Include %s/crs-setup.conf.example\nInclude %s/rules/*.conf\n' "$CRS" "$CRS" >"$RULES"
+status=0
+leak_check "$STAYING/release/libngx_http_waf_module.so" || status=$?
+[ "$status" -eq 0 ] || fail "Valgrind gave status $status: $(tail -n60 "$WORK/valgrind.log")"
+seen 'the module under Valgrind' 'waf: rule matched [id "941'
+echo "ok: no leak and no memory error under Valgrind"
 
 echo "-- planted leaks, in a copy of the module"
 echo 'SecRule ARGS "@contains script" "id:941000,phase:2,pass,log"' >"$RULES"
@@ -282,4 +526,53 @@ control 'a planted descriptor leak fails' \
     'core::mem::forget(std::fs::File::open("/dev/null"));' 'delta fds'
 control 'a planted cycle pool leak fails' \
     'unsafe { nginx_sys::ngx_palloc((*nginx_sys::ngx_cycle).pool.cast(), 64) };' 'delta pool.cycle_used'
+echo 'SecRule ARGS "@contains script" "id:941000,phase:2,pass,log"' >"$RULES"
+RUSTFLAGS="$STAY_LOADED" build_control 'core::hint::black_box(Box::leak(Box::new([7u8; 99])));'
+status=0
+leak_check "$CONTROL_SO" || status=$?
+# One record of the report has to be both: a definite loss and with a frame of the module.
+if [ "$status" -ne 99 ] || ! awk '{ sub(/^==[0-9]+== ?/, "") }
+    /bytes in [0-9,]+ blocks are definitely lost/ { lost = 1 }
+    NF == 0 { lost = 0 }
+    lost && /waf_module/ { found = 1 }
+    END { exit !found }' "$WORK/valgrind.log"; then
+    fail "a planted Rust heap leak: status $status: $(tail -n40 "$WORK/valgrind.log")"
+fi
+echo "ok: a planted Rust heap leak fails under Valgrind"
+
+# red <what> <text> <command>...: the check must fail, and say this.
+red() {
+    local what="$1" text="$2" status=0
+    shift 2
+    (
+        "$@"
+    ) >"$WORK/red.log" 2>&1 || status=$?
+    if [ "$status" -ne 1 ] || ! grep -qF -- "$text" "$WORK/red.log"; then
+        fail "$what: status $status, no \"$text\": $(cat "$WORK/red.log")"
+    fi
+    echo "ok: $what"
+}
+# aborted_control <what> <line> <text> <command>...: a check of the aborted bodies, on a
+# module with this line.
+aborted_control() {
+    build_control "$2"
+    conf "$CONTROL_SO"
+    start
+    local what="$1" text="$3"
+    shift 3
+    red "$what" "$text" "$@"
+    stop_nginx
+}
+aborted_control 'a planted descriptor leak fails for a client that leaves' \
+    'core::mem::forget(std::fs::File::open("/dev/null"));' 'fds went from' left_early
+aborted_control 'a planted cycle pool leak fails for a client that leaves' \
+    'unsafe { nginx_sys::ngx_palloc((*nginx_sys::ngx_cycle).pool.cast(), 64) };' \
+    'pool.cycle_used went from' left_early
+# Without the call that gives the reference back, nginx never frees such a request.
+build_control '' '        ngx_http_finalize_request(r, NGX_DONE as ngx_int_t);'
+conf "$CONTROL_SO"
+start
+red 'a request that is not given back keeps its connection' 'active connections went from' broken_and_gone
+# Fast, because the connection of that request would be waited for.
+stop_nginx TERM
 echo "module leak test: ok"

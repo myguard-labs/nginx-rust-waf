@@ -6,6 +6,13 @@
 use std::env;
 
 fn main() {
+    // Cargo says "release" also when the profile has debug assertions on, see src/fail.rs.
+    let failing = env::var_os("CARGO_FEATURE_TEST_ALLOC_FAILURE").is_some();
+    assert!(
+        !failing || env::var("PROFILE").as_deref() != Ok("release"),
+        "the feature test-alloc-failure is for test builds only, not for a release"
+    );
+
     println!("cargo::rerun-if-changed=src/request.c");
     let include = env::var_os("DEP_NGINX_INCLUDE").expect("nginx-sys gives its include paths");
     // The pinned nginx-sys prints "cargo:metadata=cflags=", with one colon, and that arrives

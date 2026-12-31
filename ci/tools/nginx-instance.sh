@@ -25,11 +25,11 @@ get() {
         --unix-socket "$WORK/http.sock" "http://localhost$1"
 }
 
-stop_nginx() {
+stop_nginx() { # [signal]
     local pid
     [ -s "$WORK/nginx.pid" ] || return 0
     pid="$(cat "$WORK/nginx.pid")"
-    kill -QUIT "$pid" 2>/dev/null || return 0
+    kill -"${1:-QUIT}" "$pid" 2>/dev/null || return 0
     # The master removes its pid file when it exits. kill -0 also succeeds on a zombie,
     # which stays where nothing reaps orphans, as in many containers.
     for _ in {1..100}; do

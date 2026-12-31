@@ -18,6 +18,9 @@ test = false
 [features]
 # Only for ci/module-test.sh: a request for /panic makes the handler panic.
 test-panic = []
+# Only for ci/module-leak-test.sh: a request line with fail-mark, fail-state or fail-copy makes
+# that allocation fail. A release build refuses it.
+test-alloc-failure = []
 
 [dependencies]
 # The same commit as nginx-autocompress-module. Moving it is a deliberate change.

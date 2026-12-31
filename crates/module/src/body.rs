@@ -8,6 +8,7 @@ use std::{iter, slice};
 
 use nginx_sys::{ngx_buf_t, ngx_chain_t, ngx_file_t, ngx_http_request_t, ngx_read_file, off_t};
 
+use crate::fail::forced;
 use crate::request::{waf_body, waf_in_file};
 
 /// How many bytes of a body are read and inspected, `SecRequestBodyLimit` of the recommended
@@ -66,8 +67,10 @@ pub unsafe fn read(request: &ngx_http_request_t) -> Result<Body<'_>, &'static st
             });
         }
         if bytes.capacity() == 0 {
-            let room = bytes.try_reserve_exact(wanted);
-            room.map_err(|_| "no memory for a copy of it")?;
+            let room = !forced(request, b"fail-copy") && bytes.try_reserve_exact(wanted).is_ok();
+            if !room {
+                return Err("no memory for a copy of it");
+            }
         }
         if in_file {
             // SAFETY: a buffer in a file has a live file.
