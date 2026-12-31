@@ -69,6 +69,12 @@ print(s.getsockname()[1])')"
 URL="http://127.0.0.1:$PORT"
 CONF="$WORK/nginx.conf"
 RULES="$WORK/rules.conf"
+REFUSALS="$WORK/refusals.conf"
+cat >"$REFUSALS" <<'RULES'
+SecRuleEngine On
+SecRule ARGS:fixture "@streq deny" "id:1,phase:1,deny,nolog"
+SecRule ARGS:fixture "@streq redirect" "id:2,phase:1,redirect:'/landing',nolog"
+RULES
 # As root, the workers run as another user.
 chmod 711 "$WORK"
 
@@ -93,6 +99,10 @@ http {
         listen unix:$WORK/http.sock;
         waf on;
         location = /__probe { waf off; test_ref_probe; }
+        location = /fixture {
+            waf_rules_file $REFUSALS;
+            proxy_pass http://unix:$WORK/up.sock;
+        }
         location / { proxy_pass http://unix:$WORK/up.sock; }
     }
 }
@@ -269,26 +279,35 @@ echo "-- bodies that are aborted or refused"
 broken_bodies
 echo "ok: aborted, broken and too large bodies free their connection and leave nothing"
 
-# The allocations of ours that a request can see fail: the mark in its pool, the state that
-# waits for the body, and the copy of a body that is in a file.
-failed() { # <name> <point> <text in the error log> <curl option>...
-    local what="$1" point="$2" text="$3" before after got
+# An allocation failure leaves the normal response, including when a redirect was prepared.
+failed() { # <name> <path> <text in the error log> <curl option>...
+    local what="$1" path="$2" text="$3" before after got
     shift 3
     before="$(probe)"
     : >"$WORK/error.log"
-    got="$(curl -sS --max-time 20 -w ' %{http_code}' "$@" "$URL/?x=$point")" || fail "$what: no answer"
+    got="$(curl -sS --max-time 20 -D "$WORK/headers" -w ' %{http_code}' "$@" "$URL$path")" ||
+        fail "$what: no answer"
     [ "$got" = $'served\n 200' ] || fail "$what: the answer was $got"
+    ! grep -qi '^Location:' "$WORK/headers" || fail "$what: the answer included a Location header"
     seen "$what" "$text"
+    ! grep -qF 'waf: refused with status' "$WORK/error.log" || fail "$what: the module logged a refusal"
     after="$(probe)"
     same "after $what" "$before" "$after" \
         .pid .fds .pool.cycle_used .pool.cycle_blocks .pool.cycle_large .pool.cycle_cleanup
+    echo "ok: $what"
 }
 failures() {
-    failed 'no memory for the mark' fail-mark 'waf: not inspected: no memory'
-    failed 'no memory for the state' fail-state 'waf: not inspected: no memory' \
+    failed 'no memory for the mark' '/?x=fail-mark' 'waf: not inspected: no memory'
+    failed 'no memory for the state' '/?x=fail-state' 'waf: not inspected: no memory' \
         --data-binary "@$WORK/small"
-    failed 'no memory for the copy of a body' fail-copy \
+    failed 'no memory for the copy of a body' '/?x=fail-copy' \
         'waf: the body is not inspected: no memory for a copy of it' -H 'Expect:' --data-binary "@$WORK/large"
+    failed 'no memory to mark a refusal' '/fixture?fixture=deny&point=fail-refuse' \
+        'waf: not inspected: no memory to refuse it'
+    failed 'no memory to prepare Location' '/fixture?fixture=redirect&point=fail-location' \
+        'waf: not inspected: no memory to refuse it'
+    failed 'no memory to mark a redirect' '/fixture?fixture=redirect&point=fail-refuse' \
+        'waf: not inspected: no memory to refuse it'
 }
 
 echo "-- failed allocations"

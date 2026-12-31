@@ -423,3 +423,5 @@ if grep -E '\[(alert|crit|emerg)\]|exited on signal' "$WORK/error.log"; then
 fi
 echo "== mode $MODE: $CASES cases, $FAILED red"
 [ "$FAILED" -eq 0 ]
+
+"$(dirname "$TOOLS")/module-refuse-test.sh" "$NGINX" "$MODULE_SO"

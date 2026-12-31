@@ -1,8 +1,11 @@
 // Copyright (C) 2026 Thijs Eilander
 // SPDX-License-Identifier: BSD-2-Clause
 
-//! The parts of the request handler that do not need nginx: the request line and the log line.
+//! The parts of the request handler that do not need nginx: the request line, the log lines
+//! and the answer to a refused request.
 
+#[path = "../src/answer.rs"]
+mod answer;
 #[path = "../src/event.rs"]
 mod event;
 #[path = "../src/request_line.rs"]
@@ -10,12 +13,13 @@ mod request_line;
 
 use std::sync::Arc;
 
-use event::{Escaped, Line, is_body_error};
+use answer::{Answer, MAX_ADDRESS};
+use event::{Escaped, Line, Refusal, Unanswered, is_body_error};
 use request_line::RequestLine;
 use waf_engine::program::Program;
 use waf_engine::request::Head;
 use waf_engine::seclang::{Limits, MemoryLoader, Source, Support, load};
-use waf_engine::transaction::{self, Engine, Transaction};
+use waf_engine::transaction::{self, Decision, Engine, Transaction};
 
 #[test]
 fn a_request_line_has_three_parts() {
@@ -121,6 +125,34 @@ fn a_line_has_the_rule_and_the_texts() {
 }
 
 #[test]
+fn a_refusal_has_the_status_and_the_rule() {
+    let uri = b"/?a=\"\r\nx";
+    let line = Refusal {
+        status: 403,
+        rule: 7,
+        not_sent: None,
+        uri,
+    };
+    assert_eq!(
+        line.to_string(),
+        r#"refused with status 403 [rule "7"] [uri "/?a=\"\r\nx"]"#
+    );
+    let line = Refusal {
+        not_sent: Some("why"),
+        ..line
+    };
+    assert_eq!(
+        line.to_string(),
+        r#"refused with status 403 [rule "7"] [redirect not sent "why"] [uri "/?a=\"\r\nx"]"#
+    );
+    let line = Unanswered { rule: 0, uri };
+    assert_eq!(
+        line.to_string(),
+        r#"not refused: the rule is in phase 2 [rule "0"] [uri "/?a=\"\r\nx"]"#
+    );
+}
+
+#[test]
 fn an_error_of_the_body_is_told_apart() {
     let rules = "SecAction \"id:1,phase:1,pass,nolog,ctl:requestBodyProcessor=XML\"\n\
          SecRule REQBODY_ERROR \"!@eq 0\" \"id:2,phase:2,pass,log\"\n\
@@ -147,4 +179,74 @@ fn an_error_of_the_body_is_told_apart() {
             (r#"rule matched [id "7"] [uri "/?a=attack"]"#.into(), true),
         ]
     );
+}
+
+fn decision(status: u16, redirect: Option<&[u8]>, drop: bool) -> Decision {
+    Decision {
+        status,
+        redirect: redirect.map(Into::into),
+        drop,
+        link: 0,
+        id: 1,
+    }
+}
+
+#[test]
+fn a_refusal_is_never_a_status_that_nginx_cannot_answer_with() {
+    for (status, expected) in [
+        (100, 403),
+        (199, 403),
+        (200, 403),
+        (201, 201),
+        (202, 403),
+        (204, 204),
+        (299, 403),
+        (300, 300),
+        (403, 403),
+        (599, 599),
+        (600, 403),
+        (u16::MAX, 403),
+    ] {
+        let decision = decision(status, None, false);
+        assert_eq!(Answer::new(&decision).status, expected, "{status}");
+    }
+    // The connection closes, whatever the status.
+    let decision = decision(403, Some(b"/a"), true);
+    let expected = Answer {
+        status: 444,
+        address: None,
+        not_sent: None,
+    };
+    assert_eq!(Answer::new(&decision), expected);
+}
+
+#[test]
+fn an_address_that_does_not_fit_in_a_header_is_not_sent() {
+    let longest = vec![b'a'; MAX_ADDRESS];
+    for address in [&b"/a?b=c d\"\x80\xff"[..], b"http://h/", &longest] {
+        let decision = decision(302, Some(address), false);
+        let expected = Answer {
+            status: 302,
+            address: Some(address),
+            not_sent: None,
+        };
+        assert_eq!(Answer::new(&decision), expected);
+    }
+    let refused = |address: &[u8], reason| {
+        let decision = decision(302, Some(address), false);
+        let expected = Answer {
+            status: 403,
+            address: None,
+            not_sent: Some(reason),
+        };
+        assert_eq!(Answer::new(&decision), expected, "{address:?}");
+    };
+    refused(b"", "the address is empty");
+    refused(&[b'a'; MAX_ADDRESS + 1], "the address is too long");
+    for control in (0..0x20).chain([0x7f]) {
+        let reason = "a control character in the address";
+        refused(&[b'/', control, b'a'], reason);
+        refused(&[control], reason);
+        refused(&[b'/', control], reason);
+    }
 }

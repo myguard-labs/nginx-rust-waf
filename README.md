@@ -6,8 +6,10 @@ An experimental Rust web application firewall for nginx. The goal is to run the
 OWASP Core Rule Set (CRS) on our own SecLang engine, without requiring
 libmodsecurity or Coraza at runtime.
 
-**The module only detects: a match blocks nothing.** With `waf on` it runs the rules on the
-line, the headers and the body of each request and logs what matches. A large body is
+**This is a test branch, with no audit yet.** With `waf on` the module runs the rules on the
+line, the headers and the body of each request and logs what matches. Only with
+`SecRuleEngine On` in the rules it also refuses requests, for now by the rules of phase 1
+alone: a decision of phase 2 is logged and the request is served. A large body is
 [not inspected in full](docs/technical.md#request-bodies), and nginx answers a chunked
 one over `client_max_body_size` with status 413. Keep your existing protection in place.
 The professor awards marks for a library that loads, for reading the rules and for
@@ -49,8 +51,11 @@ http {
 Both directives are allowed in `http`, `server` and `location`, and a level
 inherits what it does not set. `nginx -t` fails when a rules file is missing or
 has broken syntax, and when `waf on` has no rules. A rule that is not supported
-is skipped with a warning. Requests are not refused yet: `SecRuleEngine On`
-only detects, with a warning, and `SecRuleEngine Off` stops the inspection.
+is skipped with a warning.
+
+`SecRuleEngine On` in the rules file lets rules of phase 1 [refuse a
+request](docs/technical.md#refused-requests). `DetectionOnly`, also the default,
+only logs, and `SecRuleEngine Off` stops the inspection.
 
 A rule that matches gives a line `waf: rule matched [id "..."] ...` in the error
 log. Set `error_log` to level `warn` or lower, or nginx leaves those lines out.
@@ -77,11 +82,11 @@ git config core.hooksPath .githooks
 ## Where this is going
 
 Next come CRS regression results through the module and a comparison with
-libmodsecurity using the same rules and traffic. An audit
-comes before any request blocking. Bring measurements to the viva.
+libmodsecurity using the same rules and traffic. Phase 1 blocking is for testing
+on this branch until the blocking work is audited and ready to merge.
 
 The [technical guide](docs/technical.md) covers the crate boundary, nginx ABI,
-CI checks, and the planned detection-only behaviour.
+CI checks, request inspection and rule engine modes.
 
 BSD-2-Clause. See [LICENSE](LICENSE).
 
