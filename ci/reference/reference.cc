@@ -7,6 +7,7 @@
 //
 //   reference case           lines "t NAME IN" and "o NAME ARG DATA IN"
 //   reference request RULES  lines "METHOD URI VERSION BODY [HEADER VALUE]..."
+//   reference decision RULES the same lines; also tells what a rule decided
 //
 // A transformation runs through a parsed rule, an operator through the class the
 // library exports, a request through the public transaction interface.
@@ -282,13 +283,22 @@ class Cases {
 // writes them to standard error.
 void ignore_message(void *, const void *) {}
 
-// True when a rule wants to block: the server then stops, only logging follows.
-bool blocked(Transaction *trans) {
+// Empty, or "PHASE:STATUS:RULE:URL" when a rule wants to block: the server then stops,
+// only logging follows. The rule is in the log text also when it has "nolog".
+std::string decision(Transaction *trans, int phase) {
     modsecurity::ModSecurityIntervention it;
     modsecurity::intervention::clean(&it);
-    const bool stop = trans->intervention(&it);
+    if (!trans->intervention(&it)) return "";
+    const std::string log = it.log ? it.log : "";
+    const std::string mark = "[id \"";
+    const size_t start = log.find(mark);
+    const std::string id = start == std::string::npos ? "?"
+        : log.substr(start + mark.size(), log.find('"', start + mark.size())
+            - start - mark.size());
+    const std::string out = std::to_string(phase) + ":" + std::to_string(it.status)
+        + ":" + id + ":" + (it.url ? encode(it.url) : "!");
     modsecurity::intervention::free(&it);
-    return stop;
+    return out;
 }
 
 // The TX variables that CRS adds scores to.
@@ -303,7 +313,7 @@ const char *const kScores[] = {
 // Phases 1 and 2 until a rule blocks, then logging. Ids are those of rules that
 // logged, the blocking one too, in order.
 std::string request(Engine *engine, RulesSet *rules,
-    const std::vector<std::string> &f) {
+    const std::vector<std::string> &f, bool with_decision) {
     if (f.size() < 4 || f.size() % 2 != 0) {
         throw std::runtime_error("want METHOD URI VERSION BODY [HEADER VALUE]...");
     }
@@ -328,10 +338,12 @@ std::string request(Engine *engine, RulesSet *rules,
             reinterpret_cast<const unsigned char *>(value.data()), value.size());
     }
     trans.processRequestHeaders();
-    if (!blocked(&trans)) {
+    std::string decided = decision(&trans, 1);
+    if (decided.empty()) {
         trans.appendRequestBody(
             reinterpret_cast<const unsigned char *>(body.data()), body.size());
         trans.processRequestBody();
+        decided = decision(&trans, 2);
     }
     trans.processLogging();
 
@@ -352,6 +364,7 @@ std::string request(Engine *engine, RulesSet *rules,
             scores += (scores.empty() ? "" : ",") + std::string(name) + ":" + *value;
         }
     }
+    if (with_decision) out += " decision=" + (decided.empty() ? "-" : decided);
     return out + " scores=" + (scores.empty() ? "-" : scores);
 }
 
@@ -359,8 +372,9 @@ std::string request(Engine *engine, RulesSet *rules,
 
 int main(int argc, char **argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
-    if (!((mode == "case" && argc == 2) || (mode == "request" && argc == 3))) {
-        std::cerr << "usage: reference case | reference request RULES\n";
+    if (!((mode == "case" && argc == 2) || ((mode == "request" || mode == "decision") && argc == 3))) {
+        std::cerr << "usage: reference case | reference request RULES"
+            " | reference decision RULES\n";
         return 2;
     }
     int failed = 0;
@@ -381,8 +395,8 @@ int main(int argc, char **argv) {
             if (f.empty() || f[0][0] == '#') continue;
             std::string out;
             try {
-                if (mode == "request") {
-                    out = request(&engine, &rules, f);
+                if (mode != "case") {
+                    out = request(&engine, &rules, f, mode == "decision");
                 } else if (f[0] == "t" && f.size() == 3) {
                     out = cases->transformation(f[1], f[2]);
                 } else if (f[0] == "o" && f.size() == 5) {

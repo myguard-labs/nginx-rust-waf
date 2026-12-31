@@ -18,6 +18,9 @@
 //! - The same request gives the same result twice on one `Engine`, also when another
 //!   request runs between its phases, and on another `Engine` with the same rules.
 //! - Another request gives the same result on a used `Engine` as on a new one.
+//! - A request gets at most one decision, and none after `RuleSet::detection_only`.
+//! - Not with free directives: up to the first decision or `allow`, the events are those
+//!   after `RuleSet::detection_only`, and without both they are all the same.
 
 #![no_main]
 
@@ -27,7 +30,7 @@ use libfuzzer_sys::fuzz_target;
 use waf_engine::program::Program;
 use waf_engine::request::Head;
 use waf_engine::seclang::{Limits as LoadLimits, MemoryLoader, Source, Support, load};
-use waf_engine::transaction::{Engine, Event, Flag, Limits, Transaction};
+use waf_engine::transaction::{Decision, Engine, Event, Flag, Limits, Transaction};
 use waf_engine::{body, request};
 
 const EVENTS: usize = 8;
@@ -70,6 +73,15 @@ const RULES: &[&str] = &[
     r#"SecAction "id:%N,phase:2,pass,log,msg:'%{REQUEST_LINE}',setvar:tx.big=%{REQUEST_BODY}%{REQUEST_BODY}""#,
     r#"SecRule ARGS|REQUEST_BODY "@detectSQLi" "id:%N,phase:2,pass,log,capture,t:urlDecodeUni,logdata:'%{TX.0}'""#,
     r#"SecRule ARGS|REQUEST_HEADERS "@detectXSS" "id:%N,phase:2,pass,log,tag:'t1'""#,
+    r#"SecRule ARGS "@contains %A" "id:%N,phase:2,deny,log,status:405""#,
+    r#"SecRule REQUEST_HEADERS:x-a|ARGS_GET:a "@rx ." "id:%N,phase:1,log,drop""#,
+    r#"SecRule ARGS "@contains %A" "id:%N,phase:2,log,redirect:'/r?%{MATCHED_VAR}'""#,
+    r#"SecRule ARGS_GET:a "@rx %A" "id:%N,phase:1,log,allow""#,
+    r#"SecRule REQUEST_HEADERS:x-a|ARGS_GET:a "@rx ." "id:%N,phase:1,log,allow:request""#,
+    r#"SecRule ARGS "@contains %A" "id:%N,phase:2,log,allow:phase""#,
+    r#"SecRule ARGS_GET:a "@rx ." "id:%N,phase:1,pass,log,ctl:ruleEngine=On""#,
+    r#"SecRule ARGS "@contains %A" "id:%N,phase:2,pass,log,ctl:ruleEngine=DetectionOnly""#,
+    r#"SecRule ARGS_GET:a "@contains %A" "id:%N,phase:1,pass,log,ctl:ruleEngine=Off""#,
 ];
 
 /// The second request: it has what the `ctl` rules of the table look at.
@@ -88,6 +100,7 @@ struct Input<'a> {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Outcome {
+    decisions: [Option<Decision>; 2],
     events: Vec<Event>,
     flags: Vec<Flag>,
     tx: Vec<Option<Vec<u8>>>,
@@ -147,17 +160,30 @@ fn rules(picks: &[u8], argument: &[u8]) -> String {
     rules
 }
 
-fn engine(rules: &str) -> Option<Arc<Engine>> {
+/// The ids of the picked rules that have `allow`.
+fn allows(picks: &[u8]) -> Vec<u64> {
+    let picks = picks.chunks(2).take(PICKS).zip(100..);
+    picks
+        .filter(|(pick, _)| RULES[usize::from(pick[0]) % RULES.len()].contains(",allow"))
+        .map(|(_, id)| id)
+        .collect()
+}
+
+fn engine(rules: &str, detect: bool) -> Option<Arc<Engine>> {
     let source = Source {
         name: "main.conf".into(),
         bytes: rules.as_bytes().into(),
     };
     let loader = MemoryLoader::default();
     let loaded = load(source, &loader, &Support::crs(), &LoadLimits::default()).ok()?;
-    Some(Arc::new(Engine::new(Program::new(loaded.rules), limits())))
+    let mut rules = loaded.rules;
+    if detect {
+        rules.detection_only();
+    }
+    Some(Arc::new(Engine::new(Program::new(rules), limits())))
 }
 
-fn start(engine: &Arc<Engine>, input: Input<'_>) -> Transaction {
+fn start(engine: &Arc<Engine>, input: Input<'_>) -> (Transaction, Option<Decision>) {
     let head = Head {
         method: b"POST",
         target: input.target,
@@ -171,13 +197,18 @@ fn start(engine: &Arc<Engine>, input: Input<'_>) -> Transaction {
         Some((&line[..colon], &line[colon + 1..]))
     });
     let mut transaction = Transaction::new(engine.clone(), &head, headers);
-    transaction.request_headers();
-    transaction
+    let decision = transaction.request_headers().cloned();
+    (transaction, decision)
 }
 
 /// The rest of a request, with the checks of the limits.
-fn finish(mut transaction: Transaction, input: Input<'_>, probed: bool) -> Outcome {
-    transaction.request_body(input.body);
+fn finish(
+    (mut transaction, first): (Transaction, Option<Decision>),
+    input: Input<'_>,
+    probed: bool,
+) -> Outcome {
+    let second = transaction.request_body(input.body).cloned();
+    let decisions = [first, second];
     let events = transaction.events().to_vec();
     let mut seen = Vec::new();
     for (place, event) in events.iter().enumerate() {
@@ -218,7 +249,12 @@ fn finish(mut transaction: Transaction, input: Input<'_>, probed: bool) -> Outco
             "more arguments, cookies or headers than the limit"
         );
     }
-    Outcome { events, flags, tx }
+    Outcome {
+        decisions,
+        events,
+        flags,
+        tx,
+    }
 }
 
 fn run(engine: &Arc<Engine>, input: Input<'_>, probed: bool) -> Outcome {
@@ -244,19 +280,47 @@ fuzz_target!(|data: &[u8]| {
     // The free directives stay out when the rule file does not load with them.
     let with_free = format!("{text}{}\n", String::from_utf8_lossy(free));
     // No `Include` and no phrase file: there is no file to read.
-    let (first, probed) = match engine(&with_free) {
+    let (first, probed) = match engine(&with_free, false) {
         Some(first) => {
             text = with_free;
             (first, free.is_empty())
         }
-        None => match engine(&text) {
+        None => match engine(&text, false) {
             Some(first) => (first, true),
             None => return,
         },
     };
-    let second = engine(&text).expect("the same rules load again");
+    let second = engine(&text, false).expect("the same rules load again");
 
     let result = run(&first, input, probed);
+    assert!(
+        result.decisions.iter().flatten().count() <= 1,
+        "two decisions"
+    );
+    let detect = engine(&text, true).expect("the same rules load again");
+    let detected = run(&detect, input, probed);
+    assert!(detected.decisions == [None, None], "a decision to detect");
+    if probed {
+        let allows = allows(picks);
+        if allows.is_empty() && result.decisions == [None, None] {
+            assert!(detected.events == result.events, "other events");
+        } else {
+            let allowed = result
+                .events
+                .iter()
+                .position(|e| matches!(e, Event::Rule(m) if allows.contains(&m.id)));
+            let mut end = allowed.map_or(result.events.len(), |at| at + 1);
+            // An `allow` over the event limit has no message.
+            if !allows.is_empty() {
+                end = end.min(EVENTS);
+            }
+            let end = end.min(result.events.len());
+            assert!(
+                detected.events.get(..end) == Some(&result.events[..end]),
+                "other events before the decision"
+            );
+        }
+    }
     let started = start(&first, input);
     let other = run(&first, OTHER, probed);
     assert!(

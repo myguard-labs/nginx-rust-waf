@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use waf_engine::operators::Comparison;
-use waf_engine::program::{KeyRegex, Matcher, Program, Refused};
+use waf_engine::program::{Final, KeyRegex, Matcher, Program, Refused};
 use waf_engine::seclang::{
-    Assign, Ctl, Limits, Loaded, Loader, MemoryLoader, Name, Number, Op, Part, Selector, Set,
-    Source, Support, TxName, Var, load, wildcard_match,
+    Assign, Ctl, Disruptive, Limits, Loaded, Loader, MemoryLoader, Name, Number, Op, Part,
+    Selector, Set, Source, Support, TxName, Var, load, wildcard_match,
 };
 use waf_engine::transform::Transformation;
 
@@ -188,7 +188,7 @@ SecRuleRemoveByTag gone"#,
     // A rule that is off keeps its place, so positions still point at the right rule.
     let rules = program.rules();
     assert_eq!(rules.links[1].skip_to, Some(3));
-    let [Ctl::RemoveRules(removed)] = *program.effects(2).ctls else {
+    let [Final::Ctl(Ctl::RemoveRules(removed)), _] = *program.effects(2).finals else {
         panic!("{:?}", program.effects(2));
     };
     assert_eq!(rules.indexes.get(removed), [3]);
@@ -427,8 +427,13 @@ SecRule ARGS "@rx a" "id:2,phase:2,pass""#,
         effects.setvars[1].1,
         Assign::Add(Number::Fixed(1))
     ));
-    assert!(matches!(*effects.ctls, [Ctl::RemoveRules(_)]));
-    assert!(program.effects(1).setvars.is_empty() && program.effects(1).ctls.is_empty());
+    let pass = Final::Disrupt(Disruptive::Pass);
+    let [Final::Ctl(Ctl::RemoveRules(_)), last] = *effects.finals else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(last, pass);
+    assert!(program.effects(1).setvars.is_empty());
+    assert_eq!(*program.effects(1).finals, [pass]);
 }
 
 // The pinned CRS.
@@ -593,6 +598,8 @@ fn the_crs_effects_and_keys_are_as_counted() {
     let mut assigned = [0; 4];
     let (mut dynamic, mut places) = (0, [0; 3]);
     let (mut ctls, mut captures, mut multi, mut skips) = ([0; 5], 0, 0, 0);
+    // Status, pass, anything else that is disruptive.
+    let mut disruptive = [0; 3];
     for rule in 0..rules.len() {
         let links = rules.rule(rule);
         for link in links.clone() {
@@ -615,7 +622,18 @@ fn the_crs_effects_and_keys_are_as_counted() {
                     places[place] += 1;
                 }
             }
-            for ctl in &effects.ctls {
+            for effect in &effects.finals {
+                let ctl = match effect {
+                    Final::Ctl(ctl) => ctl,
+                    other => {
+                        disruptive[match other {
+                            Final::Status(_) => 0,
+                            Final::Disrupt(Disruptive::Pass) => 1,
+                            _ => 2,
+                        }] += 1;
+                        continue;
+                    }
+                };
                 ctls[match ctl {
                     Ctl::BodyProcessor(_) => 0,
                     Ctl::RemoveRules(_) => 1,
@@ -635,6 +653,7 @@ fn the_crs_effects_and_keys_are_as_counted() {
     assert_eq!(places, [20, 3, 68]);
     // ruleRemoveById, and ruleRemoveByTag as the same effect; forceRequestBodyVariable twice.
     assert_eq!(ctls, [3, 2, 1, 2, 0]);
+    assert_eq!(disruptive, [2, 474, 4]);
     assert_eq!((captures, multi, skips), (225, 8, 122));
 
     let (mut targets, mut counts, mut tx_regex) = (BTreeMap::new(), BTreeMap::new(), 0);

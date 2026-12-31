@@ -7,15 +7,15 @@ use std::cell::Cell;
 use std::io::Write as _;
 use std::mem;
 
-use super::report::{Event, Flag, Flags, Message, Report};
+use super::report::{Decision, Event, Flag, Flags, Message, Report};
 use super::variables::{Body, Matched, Pairs, Variables, full_name};
 use super::{Choice, Limits};
 use crate::operators::Captures;
-use crate::program::{Matcher, Program};
+use crate::program::{Final, Matcher, Program};
 use crate::request::{self, Request, View};
 use crate::seclang::{
-    Assign, Ctl, Id, IndexList, Key, Link, Number, Part, RuleSet, Selector, Str, Target, Text,
-    TxName, Var,
+    Allow, Assign, Ctl, Disruptive, Id, IndexList, Key, Link, Mode, Number, Part, RuleSet,
+    Selector, Str, Target, Text, TxName, Var,
 };
 use crate::tx::Tx;
 
@@ -25,14 +25,59 @@ const FREE: usize = 64;
 /// What it costs to look at a name to find the value of a macro.
 const LOOK: usize = 8;
 
+/// The answer that the disruptive actions build up. Only the status outlives a rule.
+#[derive(Clone, Copy, Debug)]
+struct Answer {
+    status: u16,
+    /// The address, and the body type when `redirect` ran, for its macros.
+    redirect: Option<(Id<Text>, Choice)>,
+    drop: bool,
+    refuses: bool,
+}
+
+impl Answer {
+    /// The status of a request that nothing refuses.
+    const OK: u16 = 200;
+
+    const NONE: Self = Self {
+        status: Self::OK,
+        redirect: None,
+        drop: false,
+        refuses: false,
+    };
+
+    /// `deny` or `drop`. As in 3.0.19 the address of an earlier `redirect` stays.
+    fn deny(&mut self, drop: bool) {
+        if self.status == Self::OK {
+            self.status = 403;
+        }
+        self.drop = drop;
+        self.refuses = true;
+    }
+
+    fn redirect(&mut self, address: Id<Text>, choice: Choice) {
+        if !(301..=307).contains(&self.status) {
+            self.status = 302;
+        }
+        self.redirect = Some((address, choice));
+        self.drop = false;
+        self.refuses = true;
+    }
+}
+
 /// What a transaction keeps between its phases, and buffers that are used again.
 #[derive(Debug)]
 pub(super) struct State {
     pub tx: Tx,
     pub report: Report,
     pub choice: Choice,
-    /// `ctl:ruleEngine=Off`. As in 3.0.19 the rules of the phase that set it run on.
-    pub off: bool,
+    /// `SecRuleEngine`, or the last `ctl:ruleEngine`. As in 3.0.19 the rules of the phase
+    /// that set it to `Off` run on, but refuse nothing.
+    mode: Mode,
+    /// The last `allow`, until a phase starts that it does not cover.
+    allow: Option<Allow>,
+    answer: Answer,
+    pub decision: Option<Decision>,
     /// One bit per rule. Empty as long as none is removed.
     removed_rules: Vec<u64>,
     removed_targets: Vec<(Id<IndexList>, Target)>,
@@ -49,7 +94,7 @@ pub(super) struct State {
 }
 
 impl State {
-    pub fn new(limits: &Limits, choice: Choice) -> Self {
+    pub fn new(limits: &Limits, choice: Choice, mode: Mode) -> Self {
         let mut tx = Tx::new(limits.tx);
         // A full store takes no new name, so these are made first.
         for flag in Flag::ALL {
@@ -60,7 +105,10 @@ impl State {
             tx,
             report: Report::default(),
             choice,
-            off: false,
+            mode,
+            allow: None,
+            answer: Answer::NONE,
+            decision: None,
             removed_rules: Vec::new(),
             removed_targets: Vec::new(),
             work_left: Cell::new(limits.work),
@@ -72,6 +120,23 @@ impl State {
             current: Vec::new(),
             next: Vec::new(),
         }
+    }
+
+    /// Whether nothing of a next phase runs.
+    pub fn is_done(&self) -> bool {
+        self.mode == Mode::Off
+            || self.decision.is_some()
+            || matches!(self.allow, Some(Allow::All | Allow::Request))
+    }
+
+    /// Whether the rest of the phase is left out.
+    fn ends_phase(&self) -> bool {
+        self.decision.is_some() || self.allow.is_some()
+    }
+
+    /// Whether the checks of the phase that has just run are left out.
+    pub fn skips_checks(&self) -> bool {
+        self.mode == Mode::Off || self.ends_phase()
     }
 
     /// Takes over what was seen when the head or the body was read.
@@ -194,7 +259,10 @@ impl<'r> Run<'r> {
         }
     }
 
+    /// Call it only when the state is not done.
     pub fn phase(mut self, phase: usize) {
+        // What is left here is `allow:phase` of an earlier one.
+        self.state.allow = None;
         let rules = self.rules.phase(phase);
         let mut rule = rules.start;
         while rule < rules.end {
@@ -202,6 +270,9 @@ impl<'r> Run<'r> {
             if self.program.runs(rule) && !self.is_removed(rule) {
                 // Never back, so that the loop ends.
                 next = next.max(self.rule(rule));
+                if self.state.ends_phase() {
+                    break;
+                }
             }
             rule = next;
         }
@@ -230,8 +301,14 @@ impl<'r> Run<'r> {
         let mut reports = self.rules.meta[first].log;
         let (mut next, mut msg, mut logdata) = (0, None, None);
         for link in links.clone().rev() {
-            for &ctl in &self.program.effects(link).ctls {
-                self.ctl(ctl);
+            for &effect in &self.program.effects(link).finals {
+                match effect {
+                    Final::Ctl(ctl) => self.ctl(ctl),
+                    Final::Status(status) => self.state.answer.status = status,
+                    // An earlier `ctl` of this rule counts.
+                    Final::Disrupt(action) if self.state.mode == Mode::On => self.disrupt(action),
+                    Final::Disrupt(_) => {}
+                }
             }
             let meta = &self.rules.meta[link];
             reports |= self.rules.links[link].multi_match;
@@ -239,11 +316,18 @@ impl<'r> Run<'r> {
             msg = meta.msg.or(msg);
             logdata = meta.logdata.or(logdata);
         }
-        if reports && (self.program.matcher(first).is_some() || msg.is_some()) {
-            self.at = first;
-            self.report(msg, logdata);
-            self.state.see_limits(Some(first));
+        self.at = first;
+        if self.state.answer.refuses {
+            self.decide();
         }
+        // As in 3.0.19, a SecAction needs a message, or "block", which goes before "nolog".
+        let meta = &self.rules.meta[first];
+        let is_action = self.program.matcher(first).is_none();
+        if (is_action && meta.block) || (reports && (!is_action || msg.is_some())) {
+            self.report(msg, logdata);
+        }
+        // The address of a redirect can be cut, also when nothing is reported.
+        self.state.see_limits(Some(first));
         next as usize
     }
 
@@ -621,9 +705,49 @@ impl<'r> Run<'r> {
                 }
             }
             Ctl::BodyProcessor(processor) => state.choice.set(processor),
-            Ctl::RuleEngine(run) => state.off = !run,
+            Ctl::RuleEngine(mode) => state.mode = mode,
             Ctl::Other { .. } => {}
         }
+    }
+
+    fn disrupt(&mut self, action: Disruptive) {
+        let state = &mut *self.state;
+        match action {
+            Disruptive::Pass => state.answer = Answer::NONE,
+            Disruptive::Deny => state.answer.deny(false),
+            Disruptive::Drop => state.answer.deny(true),
+            Disruptive::Allow(allow) => state.allow = Some(allow),
+            Disruptive::Redirect(address) => state.answer.redirect(address, state.choice),
+        }
+    }
+
+    /// Makes the answer the decision, for the rule that starts at this link. That happens
+    /// once in a request, so the address is not counted as work.
+    fn decide(&mut self) {
+        let answer = self.state.answer;
+        let redirect = answer.redirect.map(|(address, choice)| {
+            let mut buffer = mem::take(&mut self.state.text);
+            let vars = Variables {
+                choice,
+                ..self.variables()
+            };
+            let whole = self
+                .state
+                .tx
+                .expand(self.rules, address, &vars, &mut buffer);
+            // 3.0.19 ends it at the first NUL.
+            let end = memchr::memchr(0, whole).unwrap_or(whole.len());
+            let address = whole[..end].into();
+            self.state.text = buffer;
+            address
+        });
+        self.state.decision = Some(Decision {
+            status: answer.status,
+            redirect,
+            drop: answer.drop,
+            link: self.at,
+            id: self.rules.meta[self.at].id,
+        });
     }
 
     fn report(&mut self, msg: Option<Id<Text>>, logdata: Option<Id<Text>>) {

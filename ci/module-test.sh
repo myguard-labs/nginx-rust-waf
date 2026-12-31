@@ -608,6 +608,35 @@ request 'no memory' '' 'not inspected: no memory' 200 '/page?q=attack'
 stop_nginx
 MODULE_SO="$SHIPPED_SO"
 
+echo "-- SecRuleEngine"
+# The module refuses nothing, so On must report what DetectionOnly does: the rules after
+# a deny and those of phase 2 too.
+cat >"$WORK/etc/mode-rules" <<'RULES'
+SecRule REQUEST_HEADERS:X-Test "@contains attack" "id:1,phase:1,deny,log"
+SecRule ARGS "@contains attack" "id:2,phase:1,pass,log,ctl:ruleEngine=On"
+SecRule ARGS "@contains attack" "id:3,phase:1,deny,log"
+SecRule ARGS "@contains attack" "id:4,phase:2,pass,log"
+RULES
+for mode in On DetectionOnly Off; do
+    printf 'SecRuleEngine %s\nInclude mode-rules\n' "$mode" >"$WORK/etc/$mode.conf"
+done
+conf "server { listen unix:$WORK/http.sock; waf on; waf_rules_file DetectionOnly.conf;
+location / { }
+location /on { waf_rules_file On.conf; alias $WORK/html/page; }
+location /detect { alias $WORK/html/page; }
+location /off { waf_rules_file Off.conf; alias $WORK/html/page; }
+}"
+want 'the modes of the rule engine' 0 \
+    "\[warn\] .*waf: $WORK/etc/On.conf: SecRuleEngine On .* only detect for now" \
+    "\[warn\] .*waf: $WORK/etc/Off.conf: SecRuleEngine Off: no rule of this file runs"
+# Also in DetectionOnly.conf, whose ctl:ruleEngine=On has its line.
+[ "$(grep -c 'waf:' <<<"$output")" -eq 3 ] || fail "not one line for each file: $output"
+start
+request 'an attack with SecRuleEngine On' '1 2 3 4' '' 200 '/on?q=attack' -H 'X-Test: attack'
+request 'the same with DetectionOnly' '1 2 3 4' '' 200 '/detect?q=attack' -H 'X-Test: attack'
+request 'the same with Off' '' '' 200 '/off?q=attack' -H 'X-Test: attack'
+stop_nginx
+
 echo "-- the CRS, and reloads"
 # The first rule is in the recommended configuration of libmodsecurity, not in the CRS.
 cat >"$RULES" <<RULES

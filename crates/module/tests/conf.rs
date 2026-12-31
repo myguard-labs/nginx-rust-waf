@@ -172,6 +172,47 @@ fn a_file_is_loaded_once_and_reports_once() {
 }
 
 #[test]
+fn the_rule_engine_mode_is_said_once_at_load() {
+    let dir = directory("mode");
+    let on = "only detect for now: no request is refused";
+    let off = "SecRuleEngine Off: no rule of this file runs";
+    for (name, text, expected) in [
+        ("unset", "", None),
+        ("detect", "SecRuleEngine DetectionOnly\n", None),
+        ("on", "SecRuleEngine On\n", Some(on)),
+        (
+            "both",
+            "SecRuleEngine On\nSecAction \"id:1,phase:1,pass,ctl:ruleEngine=On\"\n",
+            Some(on),
+        ),
+        (
+            "ctl",
+            "SecAction \"id:1,phase:1,pass,ctl:ruleEngine=On\"\n",
+            Some(on),
+        ),
+        ("off", "SecRuleEngine On\nSecRuleEngine Off\n", Some(off)),
+    ] {
+        let path = write(&dir, &format!("{name}.conf"), text);
+        let mut files = RuleFiles::default();
+        let mut lines = Vec::new();
+        for _ in 0..2 {
+            files
+                .get(&path, |line| lines.push(line.to_owned()))
+                .unwrap();
+        }
+        assert_eq!(
+            lines.len(),
+            usize::from(expected.is_some()),
+            "{name}: {lines:#?}"
+        );
+        if let Some(expected) = expected {
+            assert!(lines[0].starts_with(&format!("{path}: ")), "{lines:#?}");
+            assert!(lines[0].ends_with(expected), "{lines:#?}");
+        }
+    }
+}
+
+#[test]
 fn errors_have_a_place_and_no_control_characters() {
     let dir = directory("errors");
     let get = |path: &str| RuleFiles::default().get(path, |_| ()).unwrap_err();

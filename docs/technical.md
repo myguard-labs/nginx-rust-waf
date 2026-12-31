@@ -59,17 +59,25 @@ bench gets detention.
   rules. A rule whose macro selects by a regular expression (`%{tx./re/}`) is
   skipped and reported.
 - [`transaction`](../crates/engine/src/transaction/mod.rs) runs the rules of
-  phases 1 and 2 on one request, in the order of libmodsecurity 3.0.19, and
-  reports which ones matched. It stops no request. Work over a limit is left
-  out and sets a flag. Rule and target exclusions, also those of `ctl`, hold
-  for one request. After `ctl:ruleEngine=Off` the rules of the running phase go
-  on and are reported, as in 3.0.19; phase 2 does not run, the body is not read
-  and no extra check runs. `On` and `DetectionOnly` both mean go on and report,
-  because the engine only detects. `ctl:forceRequestBodyVariable` is accepted
-  and changes nothing, as in 3.0.19: `REQUEST_BODY` holds the body for every
-  body processor. The caller can give the engine extra checks for a phase:
-  they read the values of a request after its rules and report findings, which
-  are kept apart from the rule matches and cannot change them.
+  phases 1 and 2 on one request, in the order of libmodsecurity 3.0.19, reports
+  which ones matched and decides whether the request is refused: status,
+  redirect address and drop, from `deny`, `drop`, `redirect`, `allow`, `status`,
+  `block` and `SecDefaultAction`. Rules refuse only under `SecRuleEngine On`;
+  `DetectionOnly`, also the default, only reports, and `Off` runs no phase.
+  `ctl:ruleEngine` changes this for one request: after `On` the rules refuse
+  under `DetectionOnly` too. A caller that must never refuse calls
+  `RuleSet::detection_only` once after loading. The caller has to act on the
+  decision. A redirect address can hold bytes of the request, CR and LF too.
+  After a decision, `allow` or `allow:request` in phase 1 the body is not read.
+  Work over a limit is left out and sets a flag. Rule and target exclusions,
+  also those of `ctl`, hold for one request. After `ctl:ruleEngine=Off` the
+  rules of the running phase go on and are reported, as in 3.0.19; phase 2 does
+  not run, the body is not read and no extra check runs.
+  `ctl:forceRequestBodyVariable` is accepted and changes nothing, as in 3.0.19:
+  `REQUEST_BODY` holds the body for every body processor. The caller can give
+  the engine extra checks for a phase: they read the values of a request after
+  its rules and report findings, which are kept apart from the rule matches and
+  cannot change them.
 - [`transform`](../crates/engine/src/transform/mod.rs) has the transformations
   of the CRS (`t:`). The code page that `SecUnicodeMapFile` names is read when the
   rules load, and `urlDecodeUni` uses it for `%uHHHH` in all of them.
@@ -99,6 +107,10 @@ level that does not set one inherits it from the level above.
   gives a `[warn]` line with file, line and reason, and a last line has the total.
 - nginx loads a rules file once per configuration, for all the places that name
   it by the same path. The rules are freed with that configuration.
+- The module refuses no request yet. It runs `SecRuleEngine On`, and
+  `ctl:ruleEngine=On`, as `DetectionOnly`, so that the rules after a `deny` still
+  run and report. `SecRuleEngine Off` stops the inspection, as in 3.0.19. Each
+  gives one `[warn]` line when the rules file is loaded.
 - Text from a rules file or a path is cut at 400 bytes in the log, and its control
   characters are escaped.
 

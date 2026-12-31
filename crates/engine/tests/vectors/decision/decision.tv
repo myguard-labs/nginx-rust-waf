@@ -1,0 +1,1020 @@
+# libmodsecurity 3.0.19, what is refused. Format: FORMAT. Written by ci/reference/run.sh.
+case deny in phase 1
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,deny,nolog"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 5 decision 1:403:1:!
+run DetectionOnly ids 2 5 decision -
+run Off ids decision -
+case deny in phase 2
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 decision 2:403:2:!
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case deny in phase 1 and 2
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 decision 1:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case body decided in phase 1
+rule SecRule REQUEST_METHOD "@streq POST" "id:1,phase:1,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request POST /?a=1 1.1
+header Content-Type application/x-www-form-urlencoded
+body p=x
+run On ids 1 decision 1:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case body decided in phase 2
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,pass"
+rule SecRule ARGS_POST:p "@streq x" "id:2,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,pass"
+request POST /?a=1 1.1
+header Content-Type application/x-www-form-urlencoded
+body p=x
+run On ids 1 2 decision 2:403:2:!
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case body and drop
+rule SecRule REQUEST_BODY "@rx x" "id:2,phase:2,log,drop"
+request POST /?a=1 1.1
+header Content-Type application/x-www-form-urlencoded
+body p=x
+run On ids 2 decision 2:403:2:!
+run DetectionOnly ids 2 decision -
+run Off ids decision -
+case status without an action stays for a later deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,status:405"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 decision 2:405:2:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case status with pass is cleared
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,pass,status:405"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 decision 2:403:2:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case pass clears an earlier status
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,status:405"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 3 decision 2:403:3:!
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case status of the deny rule
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,status:418"
+request GET /?a=1 1.1
+run On ids 1 decision 2:418:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case status 201 with deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,status:201"
+request GET /?a=1 1.1
+run On ids 1 decision 2:201:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case status 200 with deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,status:200"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case drop
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,drop"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case drop with status
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,drop,status:418"
+request GET /?a=1 1.1
+run On ids 1 decision 2:418:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case status alone refuses nothing
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:405"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case last wins: deny,pass
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case last wins: pass,deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,pass,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case last wins: deny,allow
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case last wins: allow,deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,allow,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case last wins: deny,redirect:http://a.example/
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,redirect:http://a.example/"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case last wins: redirect:http://a.example/,deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,redirect:http://a.example/,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case last wins: redirect:http://a.example/,pass
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,redirect:http://a.example/,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case pass then deny keeps no url
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,redirect:http://a.example/,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 decision 2:403:2:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case redirect with status 200
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:200,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 300
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:300,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 301
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:301,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:301:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 302
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:302,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 303
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:303,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:303:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 304
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:304,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:304:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 305
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:305,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:305:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 306
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:306,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:306:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 307
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:307,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:307:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 308
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:308,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect with status 404
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:404,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect without status
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect after status of an earlier rule
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,status:307"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,redirect:http://a.example/x"
+request GET /?a=1 1.1
+run On ids 1 2 decision 2:307:2:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case redirect with macro
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,redirect:http://a.example/%{ARGS.a}"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f31
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect macro with NUL
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,redirect:http://a.example/%{ARGS.a}"
+request GET /?a=x%00y 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f78
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect macro with CR LF
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,redirect:http://a.example/%{ARGS.a}"
+request GET /?a=x%0d%0ay 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f780d0a79
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect macro unset
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,redirect:http://a.example/%{ARGS.a}"
+request GET / 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect macros of captures and matches
+rule SecRule ARGS:a "@rx (.)" "id:1,phase:2,log,capture,setvar:tx.u=%{TX.1},redirect:/%{TX.u}/%{MATCHED_VAR_NAME}"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:2f312f415247533a61
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect macro and a later ctl
+rule SecDefaultAction "phase:2,log,redirect:/%{REQBODY_PROCESSOR}"
+rule SecAction "id:1,phase:2,log,msg:'a',ctl:requestBodyProcessor=XML,block,ctl:requestBodyProcessor=JSON"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:2f584d4c
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect from the default with block
+rule SecDefaultAction "phase:2,log,redirect:http://a.example/%{ARGS.a}"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block,deny"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f31
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect from the default
+rule SecDefaultAction "phase:2,log,redirect:http://a.example/%{ARGS.a}"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f31
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect from the default, then status
+rule SecDefaultAction "phase:2,log,redirect:http://a.example/%{ARGS.a}"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block,status:404"
+request GET /?a=1 1.1
+run On ids 1 decision 2:404:1:687474703a2f2f612e6578616d706c652f31
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case redirect from the default in a link, status in the starter
+rule SecDefaultAction "phase:2,log,redirect:http://a.example/%{ARGS.a}"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:404,chain"
+rule SecRule REQUEST_METHOD "@rx ." "block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:404:1:687474703a2f2f612e6578616d706c652f31
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case block without a default
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case block takes the default
+rule SecDefaultAction "phase:2,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:501:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case block with a pass default
+rule SecDefaultAction "phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case SecAction block
+rule SecDefaultAction "phase:2,log,deny,status:501"
+rule SecAction "id:1,phase:2,log,msg:'a',block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:501:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case SecAction block without msg and nolog
+rule SecDefaultAction "phase:2,log,deny"
+rule SecAction "id:1,phase:2,nolog,block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case block in a link
+rule SecDefaultAction "phase:2,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,chain"
+rule SecRule REQUEST_METHOD "@rx ." "block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:501:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case block in the starter
+rule SecDefaultAction "phase:2,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block,chain"
+rule SecRule REQUEST_METHOD "@rx ." "t:none"
+request GET /?a=1 1.1
+run On ids 1 decision 2:501:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default status on a pass rule
+rule SecDefaultAction "phase:1,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 decision 2:403:2:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case default status without an action
+rule SecDefaultAction "phase:1,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 decision 2:501:2:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case default deny without block
+rule SecDefaultAction "phase:2,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case block then pass written
+rule SecDefaultAction "phase:2,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block,pass"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case pass then block written
+rule SecDefaultAction "phase:2,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,pass,block"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case status before block
+rule SecDefaultAction "phase:2,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:405,block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:405:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case status after block
+rule SecDefaultAction "phase:2,log,deny,status:501"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block,status:405"
+request GET /?a=1 1.1
+run On ids 1 decision 2:405:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default with two: deny,redirect:http://a.example/
+rule SecDefaultAction "phase:2,log,deny,redirect:http://a.example/"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default with two: redirect:http://a.example/,deny
+rule SecDefaultAction "phase:2,log,redirect:http://a.example/,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:302:1:687474703a2f2f612e6578616d706c652f
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default with two: deny,pass
+rule SecDefaultAction "phase:2,log,deny,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default with two: pass,deny
+rule SecDefaultAction "phase:2,log,pass,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case only block in the default
+rule SecDefaultAction "phase:2,log,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On load-error
+run DetectionOnly load-error
+run Off load-error
+case default deny,block, rule with block
+rule SecDefaultAction "phase:2,log,deny,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default deny,block, rule without
+rule SecDefaultAction "phase:2,log,deny,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default block,deny, rule with block
+rule SecDefaultAction "phase:2,log,block,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default block,deny, rule without
+rule SecDefaultAction "phase:2,log,block,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default pass,block, rule with block
+rule SecDefaultAction "phase:2,log,pass,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case default pass,block, rule without
+rule SecDefaultAction "phase:2,log,pass,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case status of starter and link
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,status:402,chain"
+rule SecRule REQUEST_METHOD "@rx ." "status:401"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 decision 2:402:2:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case deny starter with status, link status
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,status:401,chain"
+rule SecRule REQUEST_METHOD "@rx ." "status:402"
+request GET /?a=1 1.1
+run On ids 1 decision 2:401:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case link status before starter deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,chain"
+rule SecRule REQUEST_METHOD "@rx ." "status:402"
+request GET /?a=1 1.1
+run On ids 1 decision 2:402:1:!
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case chain that fails
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,status:401,chain"
+rule SecRule REQUEST_METHOD "@streq POST" "status:402"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 2 decision 2:403:2:!
+run DetectionOnly ids 2 decision -
+run Off ids decision -
+case deny in a link
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,chain"
+rule SecRule REQUEST_METHOD "@rx ." "deny"
+request GET /?a=1 1.1
+run On load-error
+run DetectionOnly load-error
+run Off load-error
+case pass in a link
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,chain"
+rule SecRule REQUEST_METHOD "@rx ." "pass"
+request GET /?a=1 1.1
+run On load-error
+run DetectionOnly load-error
+run Off load-error
+case allow in a link
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,chain"
+rule SecRule REQUEST_METHOD "@rx ." "allow"
+request GET /?a=1 1.1
+run On load-error
+run DetectionOnly load-error
+run Off load-error
+case On by ctl, deny later
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,pass,ctl:ruleEngine=On"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 5 decision 2:403:2:!
+run DetectionOnly ids 1 2 5 decision 2:403:2:!
+run Off ids decision -
+case On by ctl, deny later in the phase
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,pass,ctl:ruleEngine=On"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 3 decision 2:403:3:!
+run DetectionOnly ids 1 2 3 decision 2:403:3:!
+run Off ids decision -
+case On by ctl after a deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass,ctl:ruleEngine=On"
+request GET /?a=1 1.1
+run On ids 1 decision 1:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case On by ctl then deny in the rule
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,ctl:ruleEngine=On,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 decision 2:403:1:!
+run Off ids decision -
+case deny then On by ctl in the rule
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,ctl:ruleEngine=On"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 decision 2:403:1:!
+run Off ids decision -
+case On by ctl and block
+rule SecDefaultAction "phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block,ctl:ruleEngine=On"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case On by ctl then block
+rule SecDefaultAction "phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,ctl:ruleEngine=On,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 decision 2:403:1:!
+run Off ids decision -
+case DetectionOnly by ctl, deny later
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,pass,ctl:ruleEngine=DetectionOnly"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 3 5 decision -
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case DetectionOnly by ctl, deny later in the phase
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,pass,ctl:ruleEngine=DetectionOnly"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 3 decision -
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case DetectionOnly by ctl after a deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass,ctl:ruleEngine=DetectionOnly"
+request GET /?a=1 1.1
+run On ids 1 decision 1:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case DetectionOnly by ctl then deny in the rule
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,ctl:ruleEngine=DetectionOnly,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case deny then DetectionOnly by ctl in the rule
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,ctl:ruleEngine=DetectionOnly"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case DetectionOnly by ctl and block
+rule SecDefaultAction "phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block,ctl:ruleEngine=DetectionOnly"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case DetectionOnly by ctl then block
+rule SecDefaultAction "phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,ctl:ruleEngine=DetectionOnly,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case Off by ctl, deny later
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,pass,ctl:ruleEngine=Off"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 decision -
+run Off ids decision -
+case Off by ctl, deny later in the phase
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,pass,ctl:ruleEngine=Off"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 3 decision -
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case Off by ctl after a deny
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass,ctl:ruleEngine=Off"
+request GET /?a=1 1.1
+run On ids 1 decision 1:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case Off by ctl then deny in the rule
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,ctl:ruleEngine=Off,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case deny then Off by ctl in the rule
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny,ctl:ruleEngine=Off"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case Off by ctl and block
+rule SecDefaultAction "phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,block,ctl:ruleEngine=Off"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 2:403:1:!
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case Off by ctl then block
+rule SecDefaultAction "phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,ctl:ruleEngine=Off,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 decision -
+run Off ids decision -
+case status set in DetectionOnly stays
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,status:405"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,ctl:ruleEngine=On"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run DetectionOnly ids 1 2 3 decision 2:405:3:!
+case allow in phase 1
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 5 decision -
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case allow in phase 2
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 5 decision -
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case allow from the default
+rule SecDefaultAction "phase:1,log,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 5 decision -
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case allow default without block
+rule SecDefaultAction "phase:1,log,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 3 decision 2:403:3:!
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow on a chain
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow,chain"
+rule SecRule REQUEST_METHOD "@rx ." "t:none"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow on a chain that fails
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow,chain"
+rule SecRule REQUEST_METHOD "@streq POST" "t:none"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 2 3 decision 2:403:3:!
+run DetectionOnly ids 2 3 decision -
+run Off ids decision -
+case allow with skipAfter
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow,skipAfter:END"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecMarker END
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:4,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 3 4 decision -
+run Off ids decision -
+case allow keeps the status
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,status:405"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow:phase in phase 1
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow:phase"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 3 5 decision 2:403:3:!
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case allow:phase in phase 2
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,allow:phase"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 5 decision -
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case allow:phase from the default
+rule SecDefaultAction "phase:1,log,allow:phase"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 3 5 decision 2:403:3:!
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case allow:phase default without block
+rule SecDefaultAction "phase:1,log,allow:phase"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 3 decision 2:403:3:!
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow:phase on a chain
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow:phase,chain"
+rule SecRule REQUEST_METHOD "@rx ." "t:none"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 3 decision 2:403:3:!
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow:phase on a chain that fails
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow:phase,chain"
+rule SecRule REQUEST_METHOD "@streq POST" "t:none"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 2 3 decision 2:403:3:!
+run DetectionOnly ids 2 3 decision -
+run Off ids decision -
+case allow:phase with skipAfter
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow:phase,skipAfter:END"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecMarker END
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:4,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 4 decision 2:403:4:!
+run DetectionOnly ids 1 3 4 decision -
+run Off ids decision -
+case allow:phase keeps the status
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,status:405"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,allow:phase"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 3 decision 2:405:3:!
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow:request in phase 1
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow:request"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 5 decision -
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case allow:request in phase 2
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,allow:request"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:2,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 5 decision -
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case allow:request from the default
+rule SecDefaultAction "phase:1,log,allow:request"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,block"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:5,phase:5,log,pass"
+request GET /?a=1 1.1
+run On ids 1 5 decision -
+run DetectionOnly ids 1 2 3 5 decision -
+run Off ids decision -
+case allow:request default without block
+rule SecDefaultAction "phase:1,log,allow:request"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 3 decision 2:403:3:!
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow:request on a chain
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow:request,chain"
+rule SecRule REQUEST_METHOD "@rx ." "t:none"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow:request on a chain that fails
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow:request,chain"
+rule SecRule REQUEST_METHOD "@streq POST" "t:none"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 2 3 decision 2:403:3:!
+run DetectionOnly ids 2 3 decision -
+run Off ids decision -
+case allow:request with skipAfter
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,allow:request,skipAfter:END"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecMarker END
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:4,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 3 4 decision -
+run Off ids decision -
+case allow:request keeps the status
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,status:405"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,allow:request"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+request GET /?a=1 1.1
+run On ids 1 2 decision -
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case skipAfter ends with its phase
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,pass,skipAfter:END"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,deny"
+rule SecMarker END
+request GET /?a=1 1.1
+run On ids 1 3 decision 2:403:3:!
+run DetectionOnly ids 1 3 decision -
+run Off ids decision -
+case allow:other
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,allow:other"
+request GET /?a=1 1.1
+run On load-error
+run DetectionOnly load-error
+run Off load-error
+case allow from the default, then allow:phase
+rule SecDefaultAction "phase:1,log,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,block,allow:phase"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 3 decision -
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow:phase from the default, then allow
+rule SecDefaultAction "phase:1,log,allow:phase"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,block,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case allow from the default, then pass
+rule SecDefaultAction "phase:1,log,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,block,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision -
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case deny from the default, then allow
+rule SecDefaultAction "phase:1,log,deny"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:1,log,block,allow"
+rule SecRule REQUEST_METHOD "@rx ." "id:2,phase:1,log,pass"
+rule SecRule REQUEST_METHOD "@rx ." "id:3,phase:2,log,pass"
+request GET /?a=1 1.1
+run On ids 1 decision 1:403:1:!
+run DetectionOnly ids 1 2 3 decision -
+run Off ids decision -
+case disruptive action in a link and in the starter
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,pass,chain"
+rule SecRule REQUEST_METHOD "@rx ." "block,deny"
+request GET /?a=1 1.1
+run On load-error
+run DetectionOnly load-error
+run Off load-error
+case SecRuleEngine not set
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny"
+request GET /?a=1 1.1
+run - ids 1 decision -
+case SecRuleEngine lower case
+rule SecRuleEngine on
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny"
+request GET /?a=1 1.1
+run - ids 1 decision 2:403:1:!
+case SecRuleEngine upper case
+rule SecRuleEngine DETECTIONONLY
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny"
+request GET /?a=1 1.1
+run - ids 1 decision -
+case SecRuleEngine quoted
+rule SecRuleEngine "On"
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny"
+request GET /?a=1 1.1
+run - load-error
+case SecRuleEngine last is On
+rule SecRuleEngine Off
+rule SecRuleEngine On
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny"
+request GET /?a=1 1.1
+run - ids 1 decision 2:403:1:!
+case SecRuleEngine last is Off
+rule SecRuleEngine On
+rule SecRuleEngine Off
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny"
+request GET /?a=1 1.1
+run - ids decision -
+case SecRuleEngine after the rule
+rule SecRule REQUEST_METHOD "@rx ." "id:1,phase:2,log,deny"
+rule SecRuleEngine On
+request GET /?a=1 1.1
+run - ids 1 decision 2:403:1:!

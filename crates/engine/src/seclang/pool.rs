@@ -92,6 +92,11 @@ impl<K, T> Pool<K, T> {
         (0..self.ends.len()).map(|i| slice(&self.items, &self.ends, i))
     }
 
+    /// The items of all lists, to change in place. Lists that were equal stay apart.
+    pub(crate) fn items_mut(&mut self) -> &mut [T] {
+        &mut self.items
+    }
+
     /// Heap memory in bytes.
     #[must_use]
     pub fn heap_size(&self) -> usize {

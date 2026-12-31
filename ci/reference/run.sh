@@ -7,8 +7,9 @@
 # body vectors in vectors/body/ (body.cc, body_cases.py) and the rule evaluation
 # vectors in vectors/transaction/ (reference.cc, transaction_cases.py) and the
 # ones with the pinned CRS in vectors/transaction-crs/ (transaction_crs.py) and
-# vectors/body-crs/ (body_crs.py), and the specification cases in
-# vectors/spec-profiles/ (spec_profiles.py).
+# vectors/body-crs/ (body_crs.py), the specification cases in
+# vectors/spec-profiles/ (spec_profiles.py) and what is refused in
+# vectors/decision/ (reference.cc, decision_cases.py).
 #
 #   ci/reference/run.sh             regenerate, fail when the committed files differ
 #   ci/reference/run.sh update      regenerate and replace the committed files
@@ -144,6 +145,7 @@ generate() {
     python3 -I "$SRC/body_crs.py" "$WORK/reference" "$WORK/crs" \
         "$WORK/src/modsecurity.conf-recommended" "$out/body-crs"
     python3 -I "$SRC/spec_profiles.py" "$WORK/reference" "$out/spec-profiles"
+    python3 -I "$SRC/decision_cases.py" "$WORK/reference" "$out/decision"
 }
 
 # Writes the request body vectors to $1.
@@ -279,6 +281,12 @@ run_check() {
         echo "error: a changed body CRS id was not noticed" >&2
         return 1
     fi
+    cp "$VECTORS/body-crs/crs.tv" "$WORK/changed/body-crs/crs.tv"
+    sed -i '0,/ decision [12]:/s/ decision \([12]\):/ decision \19:/' "$WORK/changed/decision/decision.tv"
+    if same_vectors "$WORK/changed" "$WORK/vectors" >/dev/null; then
+        echo "error: a changed decision was not noticed" >&2
+        return 1
+    fi
     echo "vectors match libmodsecurity $VERSION"
 }
 
@@ -303,6 +311,8 @@ run_update() {
     cp "$WORK"/vectors/body-crs/*.tv "$VECTORS/body-crs/"
     mkdir -p "$VECTORS/spec-profiles"
     cp "$WORK"/vectors/spec-profiles/*.tv "$VECTORS/spec-profiles/"
+    mkdir -p "$VECTORS/decision"
+    cp "$WORK"/vectors/decision/*.tv "$VECTORS/decision/"
 }
 
 run_seclang() {

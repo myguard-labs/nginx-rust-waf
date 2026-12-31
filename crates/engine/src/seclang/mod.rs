@@ -35,16 +35,18 @@
 //! - A `ctl` that removes a target with a key that cannot exist, such as `ARGS:`, skips its
 //!   rule and is reported. There it does nothing, in silence.
 //! - An unknown variable skips the rule. There it is an error.
-//! - A `ctl` in quotes, `ctl:'...'`, is accepted. There it is an error.
+//! - Quotes around the value of `ctl`, `status` or `allow`, as in `ctl:'...'`, are accepted.
+//!   There they are an error.
+//! - `redirect` without an address is an error. There it goes to the rest of the line.
 //! - `ARGS:` at the end of an unquoted update is an error. There it is accepted.
 //! - `"ARGS:\"`, a key that is one backslash, and a last action such as `msg:m\"` are
 //!   errors: the backslash escapes the closing quote. There the first loads, and the second
 //!   loads when no quote follows it in the file.
 //! - A directive that ends in a backslash and has a directive on the next line is an error.
 //!   In many such cases it loads there, and the next line is a directive of its own.
-//! - `drop`, `allow` and `redirect` in `SecDefaultAction` are errors, unless the caller
-//!   supports `drop` or `allow`. `allow` with a value is always an error.
-//! - Of `SecDefaultAction` only the phase, the disruptive action, `status`, `t:` and the
+//! - `proxy` in `SecDefaultAction` is an error, and so is another disruptive action that
+//!   the caller does not support.
+//! - Of `SecDefaultAction` only the phase, the disruptive actions, `status`, `t:` and the
 //!   log flags are used. The other actions in it are reported and do nothing.
 //! - Some text that is an error there loads here: a quoted list of variables that goes on
 //!   after a backslash, a line break in the quoted list of `SecDefaultAction`, quotes
@@ -83,7 +85,7 @@ pub struct Limits {
     /// Bytes in all rule files and data files.
     pub bytes: u32,
     /// How often a directive or `ctl` can point at a rule, plus how many transformations
-    /// rules take from `SecDefaultAction`, all added up.
+    /// and disruptive actions rules take from `SecDefaultAction`, all added up.
     pub references: u32,
 }
 
@@ -108,6 +110,7 @@ pub struct Counts {
     pub sec_marker: usize,
     pub sec_component_signature: usize,
     pub sec_unicode_map_file: usize,
+    pub sec_rule_engine: usize,
     pub sec_rule_remove: usize,
     pub sec_rule_update_target_by_id: usize,
     /// By tag or by message.

@@ -1,0 +1,33 @@
+Copyright (C) 2026 Thijs Eilander
+SPDX-License-Identifier: BSD-2-Clause
+
+What libmodsecurity 3.0.19 refuses in phases 1 and 2, and which rules report.
+decision.tv is written by ci/reference/run.sh update; do not edit it by hand.
+The cases are in ci/reference/decision_cases.py.
+
+One item per line, ASCII. Lines starting with "#" are comments. A case is the
+lines from "case" up to the next "case" or the end of the file, in this order:
+
+    case NAME                      unique, the rest of the line
+    rule TEXT                      one line of the rule file, in order; the
+                                   links of a chain are lines of their own
+    request METHOD URI VERSION     VERSION as "1.1"
+    header NAME VALUE              VALUE is the rest of the line
+    body TEXT                      the rest of the line, absent without a body
+    run MODE ids ID... decision D  one line for each mode that the case runs in
+    run MODE load-error            instead: the rules do not load
+
+The rule file starts with "SecRequestBodyAccess On" and then "SecRuleEngine
+MODE" (On, DetectionOnly or Off), which the cases do not repeat. MODE "-" adds
+no such line: the case says it in its rules, or does not.
+
+Phase 1 runs; phase 2 with the body runs only when phase 1 refused nothing, then
+the logging phase (5). Response phases do not run.
+
+"ids" holds the rules that reported, in order, each once. A rule with "log"
+reports; a SecAction needs a msg too, except one with "block". A chain reports the id of its starter.
+
+D is "-" when nothing is refused, else PHASE:STATUS:RULE:URL. PHASE is 1 or 2,
+RULE the id that 3.0.19 names in its log text. URL is "!" for none, else the
+redirect target as lower case hex, "HEX*COUNT" for a repetition, chunks joined
+by ",".
