@@ -2,8 +2,8 @@
 
 [![CI][ci-badge]][ci-workflow] [![CodeQL][codeql-badge]][codeql-workflow]
 
-The module currently registers with nginx and leaves request handling entirely
-up to nginx. The first lab demonstrates that the two binaries agree at the
+The module currently reads its directives, loads the rules they name and leaves
+request handling entirely up to nginx. The first lab demonstrates that the two binaries agree at the
 loader boundary. If your practical report says it caught an attack, I want to
 see the handler. Bring a chair. We may be here some time.
 
@@ -11,8 +11,8 @@ see the handler. Bring a chair. We may be here some time.
 
 | Crate | Present responsibility |
 | --- | --- |
-| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine; its parts are listed under [Parts of the engine](#parts-of-the-engine). The module does not call it yet. It forbids unsafe code and has no nginx dependency. |
-| [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
+| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine; its parts are listed under [Parts of the engine](#parts-of-the-engine). The module loads rules with it, but does not run them on requests yet. It forbids unsafe code and has no nginx dependency. |
+| [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It reads [the directives](#the-directives), and has all file access and all unsafe code. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
 
 `ci/run.sh engine-deps` checks the engine's normal, build, and development
 dependency trees for nginx crates. It runs the same check against `waf-module`
@@ -63,6 +63,30 @@ bench gets detention.
   except that a sum outside the range of a 32-bit integer stops at its end and
   that a write over the limit (1 MiB) is left out and sets a flag.
 
+## The directives
+
+| Directive | Meaning |
+| --- | --- |
+| `waf on` or `waf off` | Off by default. On needs a rules file, here or on a level above. No request is inspected yet. |
+| `waf_rules_file <path>` | The rules: one file, which can `Include` others. A relative path is relative to the directory of `nginx.conf`. |
+
+Each is allowed once per `http`, `server` or `location`, and not in an `if`. A
+level that does not set one inherits it from the level above.
+
+- Relative names in a rules file, of an `Include` or a data file, are looked up
+  next to the file that names them. `*` and `?` work in an `Include`, for
+  directories too, and the files are read in the order of their names. A
+  wildcard does not match a dot at the start of a name.
+- `nginx -t` and a reload fail when a file cannot be read, has broken syntax or
+  is over a limit, also under `waf off`. The message has the file and line of the
+  rule and of the directive.
+- A rule or directive that is not supported is skipped with its whole chain. Each
+  gives a `[warn]` line with file, line and reason, and a last line has the total.
+- nginx loads a rules file once per configuration, for all the places that name
+  it by the same path. The rules are freed with that configuration.
+- Text from a rules file or a path is cut at 400 bytes in the log, and its control
+  characters are escaped.
+
 ## What nginx loads
 
 1. `ci/run.sh nginx` checks the tarball against the nginx pin in
@@ -75,15 +99,15 @@ bench gets detention.
 3. nginx loads the `.so` via `load_module` in the main configuration context.
    The module exposes an HTTP module descriptor and the tables nginx looks up
    when loading it. nginx writes its assigned index into the descriptor. The
-   HTTP context table has no callbacks and the descriptor registers no
-   directives. Requests therefore encounter no WAF handler.
+   HTTP context table has the callbacks that create and merge the configuration.
+   None of them registers a handler, so requests encounter no WAF.
 
 `--with-compat` is part of the test build. Use the same nginx version and
 compatible build options for the module and its host. The
 [module manifest](../crates/module/Cargo.toml) pins the bindings. The
 [workspace manifest](../Cargo.toml) sets the release panic strategy to unwind.
-Any future Rust callbacks will need an explicit panic boundary before returning
-control to nginx.
+Every callback catches a panic before it returns to nginx and makes it an error
+in the configuration.
 
 ## Reproduce the loader check
 
@@ -103,15 +127,20 @@ expected `served` response body and finds the module in the worker's memory
 maps. It shuts nginx down and checks for alert, critical, and emergency log
 entries. Finally it expects nginx to reject each deliberately invalid module
 for the specific loader error. A passing run establishes that nginx loads the
-module and can serve a request with it mapped. That is the full credit available
-on today's practical.
+module and can serve a request with it mapped.
+
+The [module test](../ci/module-test.sh), `ci/run.sh module-test`, does the same
+for the directives. It checks what `nginx -t` accepts and refuses and with which
+message, inheritance, a request with the CRS loaded, and the memory of the master
+over ten reloads. A copy of the module that never frees its rules must fail that
+last check.
 
 ## What CI checks
 
 - **Build and test** checks the engine dependency boundary and its negative
   control, runs the engine test command and Clippy, builds the pinned nginx and
-  release module, then checks the exports and loader behaviour, with the default
-  compiler and again with Clang (`WAF_CC=clang`). A planted warning must stop
+  release module, then checks the exports, loader behaviour and directives, with
+  the default compiler and again with Clang (`WAF_CC=clang`). A planted warning must stop
   each nginx build. It also compiles the engine alone for Windows GNU and
   FreeBSD. That is a compile check: nothing runs on those systems.
 - **Linters** check Rust formatting, shell scripts, YAML, workflows and spelling,

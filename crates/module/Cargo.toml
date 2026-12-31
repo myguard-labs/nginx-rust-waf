@@ -12,6 +12,8 @@ publish.workspace = true
 [lib]
 name = "ngx_http_waf_module"
 crate-type = ["cdylib"]
+# A test program has no nginx to link with. tests/conf.rs has the parts without nginx.
+test = false
 
 [dependencies]
 # The same commit as nginx-autocompress-module. Moving it is a deliberate change.
