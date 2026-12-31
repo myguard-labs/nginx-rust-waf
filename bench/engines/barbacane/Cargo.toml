@@ -1,0 +1,13 @@
+# Copyright (C) 2026 Thijs Eilander
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "engine-barbacane"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bench-harness = { path = "../../harness" }
+barbacane-waf = "=0.1.2"

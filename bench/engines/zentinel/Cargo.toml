@@ -1,0 +1,13 @@
+# Copyright (C) 2026 Thijs Eilander
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "engine-zentinel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bench-harness = { path = "../../harness" }
+zentinel-modsec = { git = "https://github.com/zentinelproxy/zentinel-modsec", rev = "f240a18a20decdf01174439dbaddce8f7a0201a7" }

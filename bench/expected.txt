@@ -1,0 +1,12 @@
+# request engine|* flagged|clean
+1_get_small      * clean
+2_get_browser    * clean
+3_form_post      * clean
+4_json_post      * clean
+5_json_16k       * clean
+6_attack_get     * flagged
+h1_cookies       * clean
+h2_multipart     * clean
+h3_json_long_key * clean
+h4_many_matches  * flagged
+h5_xml_matches   * flagged
