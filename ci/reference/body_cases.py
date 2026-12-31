@@ -333,6 +333,28 @@ x.c('parse into args only', '<a x="1"><b>t</b></a>', conf='SecParseXmlIntoArgs O
 x.c('parse into args limit', '<a><b>1</b><c>2</c><d>3</d></a>', conf='SecParseXmlIntoArgs On\nSecArgumentsLimit 2\n')
 x.c('no-files limit over', '<a>123456789</a>', conf='SecRequestBodyNoFilesLimit 10\n')
 x.c('body limit partial', '<a><b>123456</b></a>', conf='SecRequestBodyLimit 10\nSecRequestBodyLimitAction ProcessPartial\n')
+def declared(encoding, body):
+    return '<?xml version="1.0" encoding="%s"?>%s' % (encoding, body)
+x.c('windows-1258 marks', declared('windows-1258', '<a b="A\xcc">\xea\xec\xd3\xde</a>'))
+x.c('windows-1255 marks', declared('windows-1255', '<a>\xf9\xcc\xd1</a>'))
+x.c('iso8859-16', declared('ISO8859-16', '<a>\xa4\xbd</a>'))
+x.c('iso-8859-10', declared('ISO-8859-10', '<a>\xa4\xbd</a>'))
+x.c('iso8859-15 without the hyphen', declared('ISO8859-15', '<a b="\xa4">\xbd</a>'))
+x.c('byte order mark and another encoding',
+    '\xef\xbb\xbf' + declared('windows-1252', '<a>\xc3\xa9</a>'))
+x.c('byte that tis-620 does not have', declared('TIS-620', '<a>\x80</a>'))
+x.c('pair that gb2312 does not have', declared('GB2312', '<!--\xa2\xe3--><a>t</a>'))
+x.c('pair that euc-jp does not have', declared('EUC-JP', '<!--\xad\xa1--><a>t</a>'))
+x.c('euc-jp control byte', declared('EUC-JP', '<a>\x85</a>'))
+x.c('two roots after an undeclared prefix', '<p:a>t</p:a><b/>')
+x.c('prefixed attribute twice', '<a p:k="1" p:k="2">t</a>')
+x.c('cut off after an attribute', '<a b="1" c="2" ')
+x.c('CR after a name with a leading colon', '<:z\r\n a="1">t</:z>')
+x.c('two default namespaces, the first reserved',
+    '<a xmlns="http://www.w3.org/XML/1998/namespace" xmlns="u">t</a>')
+x.c('name over 50000 bytes',
+    [lit('<'), rep('a', 50001), lit('>t</'), rep('a', 50001), lit('>')])
+x.c('end of CDATA in text', '<a>12]]>3</a>')
 x.c('application xml', '<a>1</a>', ctype='application/xml')
 x.c('soap xml', '<a>1</a>', ctype='application/soap+xml; charset=utf-8')
 x.c('vendor xml is not xml', '<a>1</a>', ctype='application/atom+xml')

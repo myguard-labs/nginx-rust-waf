@@ -21,12 +21,24 @@ bench gets detention.
 
 ## Parts of the engine
 
-- [`body`](../crates/engine/src/body/mod.rs) parses form, JSON and multipart
-  request bodies. The JSON parser names every string, number, `true`, `false`
+- [`body`](../crates/engine/src/body/mod.rs) parses form, JSON, multipart and
+  XML request bodies. The JSON parser names every string, number, `true`, `false`
   and `null` after its path (`json.a.array_0.b`). The names and values it builds
   are limited to 1 MiB and nesting to 512; duplicate keys, an escaped NUL and
   text that is not Unicode set a flag. Known gap, as in libmodsecurity 3.0.19:
   an empty object or array gives no argument, so its key is not inspected.
+  XML gives no argument. Its parser reports each attribute value (`XML://@*`)
+  and then the text of the document (`XML:/*`), without namespace declarations,
+  comments and processing instructions; after an error they hold what was read
+  before it. It refuses what is not well-formed. It also refuses, with a flag,
+  an XML version other than 1.0, an encoding that is unknown, not ASCII
+  compatible or without one safe reading, a DTD with an internal subset,
+  elements more than 256 deep, more than 10000 attributes and more than 1 MiB
+  of built text and values. An external DTD is flagged and not loaded; an entity
+  it could declare is left out (an error with `standalone="yes"`). Known gaps:
+  no `SecParseXmlIntoArgs`, no XPath beyond those two, no namespace checks and
+  no fuzz target. Differences from 3.0.19 are in
+  [`known-differences`](../crates/engine/tests/vectors/body/known-differences).
 - [`operators`](../crates/engine/src/operators/mod.rs) has the operators of the
   CRS (`@rx`, `@pm` and so on).
 - [`request`](../crates/engine/src/request/mod.rs) gives the values of a request

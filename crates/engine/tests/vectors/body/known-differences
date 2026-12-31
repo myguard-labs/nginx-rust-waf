@@ -16,7 +16,36 @@ multipart.tv | argument limit over | flags | - | 3.0.19 sets only the error; the
 multipart.tv | transfer encoding not decoded | flags | - | 3.0.19 passes the encoded text on without a flag; some backends decode it, so the engine flags an invalid part
 multipart.tv | NUL after boundary | error | args,args_post,files,files_names,files_sizes,multipart_filename,part_headers,flags,args_combined_size,files_combined_size,error_msg | 3.0.19 stops reading the Content-Type at the NUL; a backend that does not has another boundary, so the engine refuses it
 multipart.tv | part headers over 64 KiB | error | args,args_post,part_headers,flags,args_combined_size,error_msg | the engine limits the headers of one part; 3.0.19 has only the limit of the whole body
-xml.tv | utf-16 le bom | error | error_msg,xml_text,xml_attrs | 3.0.19 accepts UTF-16; the engine refuses encodings that are not ASCII compatible
-xml.tv | utf-16 be bom | error | error_msg,xml_text,xml_attrs | 3.0.19 accepts UTF-16; the engine refuses encodings that are not ASCII compatible
-xml.tv | utf-16 no bom | error | error_msg,xml_text,xml_attrs | 3.0.19 accepts UTF-16; the engine refuses encodings that are not ASCII compatible
-xml.tv | ucs-4 | error | error_msg,xml_text,xml_attrs | 3.0.19 accepts UCS-4; the engine refuses encodings that are not ASCII compatible
+xml.tv | utf-16 le bom | error,flags | error_msg,xml_text,xml_attrs | 3.0.19 reads these encodings; the engine refuses and flags what is not ASCII compatible
+xml.tv | utf-16 be bom | error,flags | error_msg,xml_text,xml_attrs | 3.0.19 reads these encodings; the engine refuses and flags what is not ASCII compatible
+xml.tv | utf-16 no bom | error,flags | error_msg,xml_text,xml_attrs | 3.0.19 reads these encodings; the engine refuses and flags what is not ASCII compatible
+xml.tv | ucs-4 | error,flags | error_msg,xml_text,xml_attrs | 3.0.19 reads these encodings; the engine refuses and flags what is not ASCII compatible
+xml.tv | shift_jis declared | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | utf-7 declared | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | ebcdic declared | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | unknown encoding | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | version 1.1 | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | version 2.0 | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | empty internal subset | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | internal entity | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | external entity | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | internal element decl | flags | - | 3.0.19 sets only the error; the engine also has a flag for what it refuses
+xml.tv | depth 257 | flags | - | 3.0.19 sets only the error; the engine also has a flag for each limit
+xml.tv | depth 258 | flags | - | 3.0.19 sets only the error; the engine also has a flag for each limit
+xml.tv | depth 2000 | flags | - | 3.0.19 sets only the error; the engine also has a flag for each limit
+xml.tv | doctype external id | flags | - | 3.0.19 leaves out what an external DTD would add without a sign; the engine flags it
+xml.tv | undefined entity with external id | flags | - | 3.0.19 leaves out what an external DTD would add without a sign; the engine flags it
+xml.tv | parse into args on | args,args_combined_size | - | the engine has no SecParseXmlIntoArgs
+xml.tv | parse into args only | args,args_combined_size,xml_text,xml_attrs | - | the engine has no SecParseXmlIntoArgs
+xml.tv | parse into args limit | args,args_combined_size,error,error_msg | - | the engine has no SecParseXmlIntoArgs
+xml.tv | iso8859-15 without the hyphen | error,flags | error_msg,xml_text,xml_attrs | some versions of libxml2 read this name as ISO-8859-1, others by its own table; the engine refuses and flags it, as no one reading is safe
+xml.tv | byte order mark and another encoding | error,flags | error_msg,xml_text,xml_attrs | some versions of libxml2 read by the mark, others by the declared name; the engine refuses and flags it, as no one reading is safe
+xml.tv | byte that tis-620 does not have | error | error_msg,xml_text | the encoding of 3.0.19 does not have the byte and it refuses; the table of the engine reads it
+xml.tv | euc-jp control byte | error | error_msg,xml_text | 3.0.19 reads bytes 0x80 to 0x9f as controls; the engine refuses them, which is stricter
+xml.tv | two roots after an undeclared prefix | error | error_msg | after a namespace error 3.0.19 does not report what follows the root; the engine refuses it
+xml.tv | prefixed attribute twice | error | error_msg,xml_text,xml_attrs | 3.0.19 reads on when the prefix is not declared; the engine refuses a name that is there twice
+xml.tv | cut off after an attribute | xml_text,xml_attrs | - | 3.0.19 gives the attributes of an unfinished start tag, the engine does not; both refuse the document
+xml.tv | CR after a name with a leading colon | error | error_msg | 3.0.19 refuses a CR there, the engine reads the same values as for another blank
+xml.tv | two default namespaces, the first reserved | error | error_msg,xml_text | 3.0.19 drops the reserved declaration and reads on; the engine refuses a name that is there twice
+xml.tv | name over 50000 bytes | error | error_msg,xml_text | libxml2 refuses a name over 50000 bytes; the engine has no name limit and reads the values of the document
+xml.tv | end of CDATA in text | xml_text | - | both refuse the document; 3.0.19 gives an empty text, the engine the text before the mark

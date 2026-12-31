@@ -589,6 +589,7 @@ fn the_time_grows_with_the_body() {
         no_files: usize::MAX,
         depth: usize::MAX,
         built: usize::MAX,
+        ..Limits::default()
     };
     let time = |body: &[u8]| {
         let start = Instant::now();
