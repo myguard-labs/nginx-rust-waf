@@ -13,3 +13,5 @@ pub mod request;
 /// Reads rule files and turns them into a rule set.
 pub mod seclang;
 pub mod transform;
+/// The TX variables of one request and the replacement of macros.
+pub mod tx;

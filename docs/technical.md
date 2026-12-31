@@ -36,6 +36,10 @@ bench gets detention.
   rules.
 - [`transform`](../crates/engine/src/transform/mod.rs) has the transformations
   of the CRS (`t:`).
+- [`tx`](../crates/engine/src/tx/mod.rs) keeps the TX variables of a request:
+  `setvar`, captures and `%{...}` macros. It follows libmodsecurity 3.0.19,
+  except that a sum outside the range of a 32-bit integer stops at its end and
+  that a write over the limit (1 MiB) is left out and sets a flag.
 
 ## What nginx loads
 
