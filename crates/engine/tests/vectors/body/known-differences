@@ -1,0 +1,11 @@
+# Cases where the engine must differ from libmodsecurity 3.0.19. Format: FORMAT.
+form.tv | argument limit over | flags | error,error_msg | 3.0.19 drops the arguments over SecArgumentsLimit silently; the engine must flag it, and sets the error that 3.0.19 sets for multipart, so that no input is lost unnoticed
+form.tv | argument limit over with bad escape | flags | error,error_msg | 3.0.19 drops the arguments over SecArgumentsLimit silently; the engine must flag it, and sets the error that 3.0.19 sets for multipart, so that no input is lost unnoticed
+multipart.tv | argument limit over | flags | - | 3.0.19 sets only the error; the engine also sets the flag that the other body types have for it
+multipart.tv | transfer encoding not decoded | flags | - | 3.0.19 passes the encoded text on without a flag; some backends decode it, so the engine flags an invalid part
+multipart.tv | NUL after boundary | error | args,args_post,files,files_names,files_sizes,multipart_filename,part_headers,flags,args_combined_size,files_combined_size,error_msg | 3.0.19 stops reading the Content-Type at the NUL; a backend that does not has another boundary, so the engine refuses it
+multipart.tv | part headers over 64 KiB | error | args,args_post,part_headers,flags,args_combined_size,error_msg | the engine limits the headers of one part; 3.0.19 has only the limit of the whole body
+xml.tv | utf-16 le bom | error | error_msg,xml_text,xml_attrs | 3.0.19 accepts UTF-16; the engine refuses encodings that are not ASCII compatible
+xml.tv | utf-16 be bom | error | error_msg,xml_text,xml_attrs | 3.0.19 accepts UTF-16; the engine refuses encodings that are not ASCII compatible
+xml.tv | utf-16 no bom | error | error_msg,xml_text,xml_attrs | 3.0.19 accepts UTF-16; the engine refuses encodings that are not ASCII compatible
+xml.tv | ucs-4 | error | error_msg,xml_text,xml_attrs | 3.0.19 accepts UCS-4; the engine refuses encodings that are not ASCII compatible
