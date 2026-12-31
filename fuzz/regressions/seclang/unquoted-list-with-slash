@@ -1,0 +1,1 @@
+SecRule XML:/* "@rx a/b" "id:932190,phase:2,block"

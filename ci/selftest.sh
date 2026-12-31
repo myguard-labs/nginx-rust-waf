@@ -71,6 +71,19 @@ if [ "${1:-}" = fuzz ]; then
     planted="$tree/fuzz/regressions/selftest/planted"
     export WAF_FUZZ_PLANT=1
     printf 'fault:crash' >"$planted"
+    # The log is public: it names the target and has nothing of the input.
+    for stage in fuzz-replay fuzz; do
+        status=0
+        output="$(cd "$tree" && FUZZ_SECONDS=1 FUZZ_SHOW_OUTPUT=0 ci/run.sh "$stage" 2>&1)" || status=$?
+        if [ "$status" -eq 0 ] || ! grep -q 'fuzz target selftest failed: crash' <<<"$output" ||
+            grep -qE 'fault:crash|ZmF1bHQ6Y3Jhc2g|0x66,0x61,0x75|planted crash' <<<"$output"; then
+            echo "error: $stage: want a failure without the input, got status $status:" >&2
+            echo "$output" >&2
+            exit 1
+        fi
+        echo "red as wanted: $stage names the target and keeps the input out of the log"
+    done
+    export FUZZ_SHOW_OUTPUT=1
     red 'a crash on replay' 'planted crash' ci/run.sh fuzz-replay
     red 'a crash while fuzzing' 'planted crash' env FUZZ_SECONDS=1 ci/run.sh fuzz
     printf 'fault:hang' >"$planted"

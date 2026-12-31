@@ -11,7 +11,7 @@ see the handler. Bring a chair. We may be here some time.
 
 | Crate | Present responsibility |
 | --- | --- |
-| [`waf-engine`](../crates/engine/src/lib.rs) | Rust library for the future rule engine. So far it has only the transformations of the CRS (`t:`). It forbids unsafe code. |
+| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine. So far it parses and loads SecLang rules and has the transformations of the CRS (`t:`); nothing is inspected yet. It forbids unsafe code and has no nginx dependency. |
 | [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
 
 `ci/run.sh engine-deps` checks the engine's normal, build, and development
@@ -75,8 +75,9 @@ on today's practical.
 - **Fuzz replay** builds the fuzz targets with a pinned nightly Rust and runs
   every saved input under time and memory limits. A target is
   `fuzz/src/bin/<name>.rs`, with inputs in `fuzz/corpus/<name>/` and
-  `fuzz/regressions/<name>/`. The one target today tests the fuzzing setup
-  itself; the transformations have no target yet.
+  `fuzz/regressions/<name>/`. The `seclang` target feeds the rule loader;
+  `selftest` tests the fuzzing setup itself; the transformations have no target
+  yet. A failing input is not printed unless `FUZZ_SHOW_OUTPUT` is 1.
 - **CRS regression** runs the request-side cases of the pinned rule set against
   libmodsecurity 3.0.19 and compares each result with a committed expectation
   ([`ci/regression`](../ci/regression/README.md)).
@@ -96,11 +97,12 @@ run `ci/run.sh regression`.
 The [CI Deep workflow](../.github/workflows/ci-deep.yml) runs monthly and by
 hand. It fuzzes longer, runs the engine tests on 32-bit, publishes a coverage
 report, and checks that the nginx pin is the newest release with a good
-signature.
+signature. For a fuzz failure it reports the target and the kind of failure, and
+publishes no input.
 
 ## The detection-only prototype
 
-The planned engine will compile SecLang configuration and evaluate incoming
+The engine loads SecLang configuration today and does not yet evaluate incoming
 requests. The nginx wrapper will supply request headers and bodies to it. The
 prototype covers request phases 1 and 2, logs what rules match, and leaves each
 request flowing. Response inspection is later work.
