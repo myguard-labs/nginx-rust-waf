@@ -1,0 +1,2210 @@
+# libmodsecurity 3.0.19, rules on one request. Format: FORMAT. Written by ci/reference/run.sh.
+case chain of 1, matches
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1"
+request GET / 1.1
+header x-1 1
+ids 1
+is l1 [1]
+case chain of 1, link 1 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1"
+request GET / 1.1
+header x-1 0
+ids
+no l1
+case chain of 2, matches
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+ids 1
+is l1 [1]
+is l2 [1]
+case chain of 2, link 1 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1"
+request GET / 1.1
+header x-1 0
+header x-2 1
+ids
+no l1
+no l2
+case chain of 2, link 2 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1"
+request GET / 1.1
+header x-1 1
+header x-2 0
+ids
+is l1 [1]
+no l2
+case chain of 3, matches
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+header x-3 1
+ids 1
+is l1 [1]
+is l2 [1]
+is l3 [1]
+case chain of 3, link 1 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1"
+request GET / 1.1
+header x-1 0
+header x-2 1
+header x-3 1
+ids
+no l1
+no l2
+no l3
+case chain of 3, link 2 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1"
+request GET / 1.1
+header x-1 1
+header x-2 0
+header x-3 1
+ids
+is l1 [1]
+no l2
+no l3
+case chain of 3, link 3 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+header x-3 0
+ids
+is l1 [1]
+is l2 [1]
+no l3
+case chain of 4, matches
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+header x-3 1
+header x-4 1
+ids 1
+is l1 [1]
+is l2 [1]
+is l3 [1]
+is l4 [1]
+case chain of 4, link 1 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1"
+request GET / 1.1
+header x-1 0
+header x-2 1
+header x-3 1
+header x-4 1
+ids
+no l1
+no l2
+no l3
+no l4
+case chain of 4, link 2 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1"
+request GET / 1.1
+header x-1 1
+header x-2 0
+header x-3 1
+header x-4 1
+ids
+is l1 [1]
+no l2
+no l3
+no l4
+case chain of 4, link 3 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+header x-3 0
+header x-4 1
+ids
+is l1 [1]
+is l2 [1]
+no l3
+no l4
+case chain of 4, link 4 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+header x-3 1
+header x-4 0
+ids
+is l1 [1]
+is l2 [1]
+is l3 [1]
+no l4
+case chain of 5, matches
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1,chain"
+rule SecRule REQUEST_HEADERS:x-5 "@streq 1" "setvar:tx.l5=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+header x-3 1
+header x-4 1
+header x-5 1
+ids 1
+is l1 [1]
+is l2 [1]
+is l3 [1]
+is l4 [1]
+is l5 [1]
+case chain of 5, link 1 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1,chain"
+rule SecRule REQUEST_HEADERS:x-5 "@streq 1" "setvar:tx.l5=+1"
+request GET / 1.1
+header x-1 0
+header x-2 1
+header x-3 1
+header x-4 1
+header x-5 1
+ids
+no l1
+no l2
+no l3
+no l4
+no l5
+case chain of 5, link 2 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1,chain"
+rule SecRule REQUEST_HEADERS:x-5 "@streq 1" "setvar:tx.l5=+1"
+request GET / 1.1
+header x-1 1
+header x-2 0
+header x-3 1
+header x-4 1
+header x-5 1
+ids
+is l1 [1]
+no l2
+no l3
+no l4
+no l5
+case chain of 5, link 3 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1,chain"
+rule SecRule REQUEST_HEADERS:x-5 "@streq 1" "setvar:tx.l5=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+header x-3 0
+header x-4 1
+header x-5 1
+ids
+is l1 [1]
+is l2 [1]
+no l3
+no l4
+no l5
+case chain of 5, link 4 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1,chain"
+rule SecRule REQUEST_HEADERS:x-5 "@streq 1" "setvar:tx.l5=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+header x-3 1
+header x-4 0
+header x-5 1
+ids
+is l1 [1]
+is l2 [1]
+is l3 [1]
+no l4
+no l5
+case chain of 5, link 5 fails
+rule SecRule REQUEST_HEADERS:x-1 "@streq 1" "id:1,phase:2,pass,log,setvar:tx.l1=+1,chain"
+rule SecRule REQUEST_HEADERS:x-2 "@streq 1" "setvar:tx.l2=+1,chain"
+rule SecRule REQUEST_HEADERS:x-3 "@streq 1" "setvar:tx.l3=+1,chain"
+rule SecRule REQUEST_HEADERS:x-4 "@streq 1" "setvar:tx.l4=+1,chain"
+rule SecRule REQUEST_HEADERS:x-5 "@streq 1" "setvar:tx.l5=+1"
+request GET / 1.1
+header x-1 1
+header x-2 1
+header x-3 1
+header x-4 1
+header x-5 0
+ids
+is l1 [1]
+is l2 [1]
+is l3 [1]
+is l4 [1]
+no l5
+case score once per matching value
+rule SecRule ARGS "@rx ." "id:1,phase:2,pass,log,setvar:tx.n=+5"
+request GET /?a=1&b=2&c=3 1.1
+ids 1
+is n [15]
+case score only for the values that match
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=y&c=x 1.1
+ids 1
+is n [2]
+case score per value in both links of a chain
+rule SecRule ARGS_GET "@rx ." "id:1,phase:2,pass,log,setvar:tx.a=+1,chain"
+rule SecRule REQUEST_COOKIES "@rx ." "setvar:tx.b=+1"
+request GET /?a=1&b=2 1.1
+header Cookie c=1; d=2; e=3
+ids 1
+is a [2]
+is b [3]
+case starter setvar stays when the chain fails, once per value
+rule SecRule ARGS "@rx ." "id:1,phase:2,pass,log,setvar:tx.a=+1,chain"
+rule SecRule REQUEST_METHOD "@streq POST" "setvar:tx.b=+1"
+request GET /?a=1&b=2 1.1
+ids
+is a [2]
+no b
+case setvar of the links runs first link first
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:2,pass,log,setvar:tx.o=%{tx.o}a,chain"
+rule SecRule REQUEST_METHOD "@streq GET" "setvar:tx.o=%{tx.o}b,chain"
+rule SecRule REQUEST_METHOD "@streq GET" "setvar:tx.o=%{tx.o}c"
+request GET / 1.1
+ids 1
+is o [abc]
+case a later link reads what the starter set
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:2,pass,log,setvar:tx.go=1,chain"
+rule SecRule TX:go "@eq 1" "t:none"
+request GET / 1.1
+ids 1
+case capture of a group that took no part keeps the old value
+rule SecRule REQUEST_HEADERS:x-a "@rx (a)(b)" "id:1,phase:2,pass,log,capture"
+rule SecRule REQUEST_HEADERS:x-a "@rx (a)(z)?" "id:2,phase:2,pass,log,capture"
+request GET / 1.1
+header x-a ab
+ids 1 2
+is 0 [a]
+is 1 [a]
+is 2 [b]
+case capture of an alternative that took no part
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.1=old1,setvar:tx.2=old2,msg:'a'"
+rule SecRule REQUEST_HEADERS:x-a "@rx (x)|(y)" "id:2,phase:2,pass,log,capture"
+request GET / 1.1
+header x-a y
+ids 1 2
+is 0 [y]
+is 1 [old1]
+is 2 [y]
+case capture of an empty group replaces the old value
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.1=old,msg:'a'"
+rule SecRule REQUEST_HEADERS:x-a "@rx a(x*)b" "id:2,phase:2,pass,log,capture"
+request GET / 1.1
+header x-a ab
+ids 1 2
+is 0 [ab]
+is 1 []
+case failed match keeps the captures
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.0=old0,setvar:tx.1=old1,msg:'a'"
+rule SecRule REQUEST_HEADERS:x-a "@rx (z)" "id:2,phase:2,pass,log,capture"
+request GET / 1.1
+header x-a ab
+ids 1
+is 0 [old0]
+is 1 [old1]
+case without capture the variables stay
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.1=old,msg:'a'"
+rule SecRule REQUEST_HEADERS:x-a "@rx (a)" "id:2,phase:2,pass,log"
+request GET / 1.1
+header x-a a
+ids 1 2
+no 0
+is 1 [old]
+case capture under a negated rx that the operator matched
+rule SecRule REQUEST_HEADERS:x-a "!@rx (a)b" "id:1,phase:2,pass,log,capture"
+request GET / 1.1
+header x-a ab
+ids
+is 0 [ab]
+is 1 [a]
+case capture under a negated rx that the operator did not match
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.0=old,msg:'a'"
+rule SecRule REQUEST_HEADERS:x-a "!@rx (z)" "id:2,phase:2,pass,log,capture"
+request GET / 1.1
+header x-a ab
+ids 1 2
+is 0 [old]
+no 1
+case repeated group that can be empty, read by a later rule
+rule SecRule REQUEST_HEADERS:x-a "@rx (a*)+" "id:1,phase:2,pass,log,capture"
+rule SecRule TX:1 "@streq aaa" "id:2,phase:2,pass,log"
+rule SecRule TX:1 "@rx ^$" "id:3,phase:2,pass,log"
+request GET / 1.1
+header x-a aaa
+ids 1 3
+is 0 [aaa]
+is 1 []
+case repeated group that can be empty, on no a
+rule SecRule REQUEST_HEADERS:x-a "@rx (a*)+" "id:1,phase:2,pass,log,capture"
+rule SecRule &TX:1 "@eq 1" "id:2,phase:2,pass,log"
+request GET / 1.1
+header x-a b
+ids 1 2
+is 0 []
+is 1 []
+case capture is seen by setvar of the same rule
+rule SecRule REQUEST_HEADERS:x-a "@rx k=(\d+)" "id:1,phase:2,pass,log,capture,setvar:tx.n=+%{tx.1}"
+request GET / 1.1
+header x-a k=42
+ids 1
+is n [42]
+case capture of one link is the target of the next
+rule SecRule REQUEST_HEADERS:x-a "@rx ^(\w+):" "id:1,phase:2,pass,log,capture,chain"
+rule SecRule TX:1 "@streq user" "setvar:tx.n=+1"
+request GET / 1.1
+header x-a user:x
+ids 1
+is n [1]
+is 1 [user]
+case eleven groups
+rule SecRule REQUEST_HEADERS:x-a "@rx (a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)" "id:1,phase:2,pass,log,capture"
+request GET / 1.1
+header x-a abcdefghijk
+ids 1
+is 9 [i]
+is 10 [j]
+is 11 [k]
+case capture with pm
+rule SecRule REQUEST_HEADERS:x-a "@pm foo bar" "id:1,phase:2,pass,log,capture"
+request GET / 1.1
+header x-a xxbarxx
+ids 1
+is 0 [bar]
+no 1
+case capture with streq
+rule SecRule REQUEST_HEADERS:x-a "@streq abc" "id:1,phase:2,pass,log,capture"
+request GET / 1.1
+header x-a abc
+ids 1
+no 0
+case multiMatch, original and lowercased both match
+rule SecRule REQUEST_HEADERS:x-a "@rx (?i)abc" "id:1,phase:2,pass,log,t:none,t:lowercase,multiMatch,setvar:tx.n=+1"
+request GET / 1.1
+header x-a AbC
+ids 1
+is n [2]
+case multiMatch, only the lowercased value matches
+rule SecRule REQUEST_HEADERS:x-a "@rx ^abc" "id:1,phase:2,pass,log,t:none,t:lowercase,multiMatch,setvar:tx.n=+1"
+request GET / 1.1
+header x-a AbC
+ids 1
+is n [1]
+case multiMatch, only the original value matches
+rule SecRule REQUEST_HEADERS:x-a "@rx AbC" "id:1,phase:2,pass,log,t:none,t:lowercase,multiMatch,setvar:tx.n=+1"
+request GET / 1.1
+header x-a AbC
+ids 1
+is n [1]
+case multiMatch, a step that changes nothing adds no value
+rule SecRule REQUEST_HEADERS:x-a "@rx abc" "id:1,phase:2,pass,log,t:none,t:lowercase,multiMatch,setvar:tx.n=+1"
+request GET / 1.1
+header x-a abc
+ids 1
+is n [1]
+case multiMatch, two steps that both change
+rule SecRule REQUEST_HEADERS:x-a "@rx (?i)a ?b" "id:1,phase:2,pass,log,t:none,t:lowercase,t:removeWhitespace,multiMatch,setvar:tx.n=+1"
+request GET / 1.1
+header x-a A B
+ids 1
+is n [3]
+case multiMatch, second step changes nothing
+rule SecRule REQUEST_HEADERS:x-a "@rx (?i)ab" "id:1,phase:2,pass,log,t:none,t:lowercase,t:removeWhitespace,multiMatch,setvar:tx.n=+1"
+request GET / 1.1
+header x-a AB
+ids 1
+is n [2]
+case multiMatch, first step changes nothing
+rule SecRule REQUEST_HEADERS:x-a "@rx a ?b" "id:1,phase:2,pass,log,t:none,t:lowercase,t:removeWhitespace,multiMatch,setvar:tx.n=+1"
+request GET / 1.1
+header x-a a b
+ids 1
+is n [2]
+case without multiMatch only the last value
+rule SecRule REQUEST_HEADERS:x-a "@rx (?i)abc" "id:1,phase:2,pass,log,t:none,t:lowercase,setvar:tx.n=+1"
+request GET / 1.1
+header x-a AbC
+ids 1
+is n [1]
+case negated, one of two values matches
+rule SecRule ARGS "!@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=y 1.1
+ids 1
+is n [1]
+case negated, every value equals
+rule SecRule ARGS "!@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=x 1.1
+ids
+no n
+case negated on a missing variable does not match
+rule SecRule ARGS:none "!@streq x" "id:1,phase:2,pass,log"
+request GET /?a=x 1.1
+ids
+case count of a missing argument
+rule SecRule &ARGS:none "@eq 0" "id:1,phase:2,pass,log"
+rule SecRule &ARGS:a "@eq 0" "id:2,phase:2,pass,log"
+request GET /?a=x 1.1
+ids 1
+case count of all arguments, repeated names too
+rule SecRule &ARGS "@eq 3" "id:1,phase:2,pass,log,setvar:tx.n=%{MATCHED_VAR}"
+request GET /?a=1&a=2&b=3 1.1
+ids 1
+is n [3]
+case count of a name ignores case
+rule SecRule &ARGS:A "@eq 2" "id:1,phase:2,pass,log"
+request GET /?a=1&A=2 1.1
+ids 1
+case count of a missing header and a missing TX variable
+rule SecRule &REQUEST_HEADERS:x-no "@eq 0" "id:1,phase:2,pass,log"
+rule SecRule &TX:no "@eq 0" "id:2,phase:2,pass,log"
+request GET / 1.1
+ids 1 2
+case count under negation
+rule SecRule &ARGS "!@eq 0" "id:1,phase:2,pass,log"
+request GET /?a=1 1.1
+ids 1
+case target: a removed argument
+rule SecRule ARGS|!ARGS:a "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=x&ab=x 1.1
+ids 1
+is n [2]
+case target: a removal in another case
+rule SecRule ARGS|!ARGS:A "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=x&ab=x 1.1
+ids 1
+is n [2]
+case target: a removal before the collection
+rule SecRule !ARGS:a|ARGS "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=x&ab=x 1.1
+ids 1
+is n [2]
+case target: a removal by key regex
+rule SecRule ARGS|!ARGS:/^a/ "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=x&ab=x 1.1
+ids 1
+is n [1]
+case target: a removal by key regex ignores case
+rule SecRule ARGS|!ARGS:/^A/ "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=x&ab=x 1.1
+ids 1
+is n [1]
+case target: a key regex
+rule SecRule ARGS:/^a/ "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=x&ab=x 1.1
+ids 1
+is n [2]
+case target: a key regex ignores case
+rule SecRule ARGS:/^AB$/ "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=x&ab=x 1.1
+ids 1
+is n [1]
+case target: a name matches in every case
+rule SecRule ARGS:ab "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?ab=x&AB=x&Ab=x&b=x 1.1
+ids 1
+is n [3]
+case target: a removal of all cases of a name
+rule SecRule ARGS|!ARGS:ab "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?ab=x&AB=x&b=x 1.1
+ids 1
+is n [1]
+case target: a removed argument name
+rule SecRule ARGS_NAMES|!ARGS_NAMES:a "@rx ." "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x&b=x&ab=x 1.1
+ids 1
+is n [2]
+case target: argument names keep their case
+rule SecRule ARGS_NAMES "@streq Ab" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?ab=1&Ab=2 1.1
+ids 1
+is n [1]
+case target: a removed cookie leaves the argument of that name
+rule SecRule ARGS|REQUEST_COOKIES|!REQUEST_COOKIES:a "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x 1.1
+header Cookie a=x; b=x
+ids 1
+is n [2]
+case target: form arguments join the query
+rule SecRule ARGS "@streq x" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+rule SecRule ARGS_POST "@streq x" "id:2,phase:2,pass,log"
+rule SecRule ARGS_GET:p "@streq x" "id:3,phase:2,pass,log"
+request POST /?a=x 1.1
+header Content-Type application/x-www-form-urlencoded
+body p=x
+ids 1 2
+is n [2]
+case skipAfter, marker directly after the jump
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,skipAfter:END"
+rule SecMarker END
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:1,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:4,phase:2,pass,log"
+request GET / 1.1
+ids 1 3 4
+case skipAfter, marker later
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,skipAfter:END"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log"
+rule SecMarker END
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:1,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:4,phase:2,pass,log"
+request GET / 1.1
+ids 1 3 4
+case skipAfter, marker missing: rest of the phase, next phase runs
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,skipAfter:END"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:1,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:4,phase:2,pass,log"
+rule SecAction "id:5,phase:1,pass,log,msg:'a'"
+rule SecAction "id:6,phase:2,pass,log,msg:'a'"
+request GET / 1.1
+ids 1 4 6
+case skipAfter, marker before the jump
+rule SecMarker END
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,skipAfter:END"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:1,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:4,phase:2,pass,log"
+request GET / 1.1
+ids 1 4
+case skipAfter skips only its own phase
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,skipAfter:END"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:2,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:5,phase:1,pass,log"
+rule SecMarker END
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:1,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:4,phase:2,pass,log"
+request GET / 1.1
+ids 1 3 2 4
+case skipAfter of another phase does not cross into this one
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:2,pass,log,skipAfter:END"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log"
+rule SecMarker END
+rule SecRule REQUEST_METHOD "@streq GET" "id:4,phase:2,pass,log"
+request GET / 1.1
+ids 2 1 4
+case skipAfter of a rule that does not match
+rule SecRule REQUEST_METHOD "@streq PUT" "id:1,phase:2,pass,log,skipAfter:END"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:2,pass,log"
+rule SecMarker END
+request GET / 1.1
+ids 2
+case skipAfter from a SecAction
+rule SecAction "id:1,phase:2,pass,log,skipAfter:END,msg:'a'"
+rule SecAction "id:2,phase:2,pass,log,msg:'a'"
+rule SecMarker END
+rule SecAction "id:3,phase:2,pass,log,msg:'a'"
+request GET / 1.1
+ids 1 3
+case skipAfter of a chain that matches
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:2,pass,log,skipAfter:END,chain"
+rule SecRule ARGS:a "@streq 1" "t:none"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:2,pass,log"
+rule SecMarker END
+rule SecAction "id:3,phase:2,pass,log,msg:'a'"
+request GET /?a=1 1.1
+ids 1 3
+case skipAfter of a chain that fails
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:2,pass,log,skipAfter:END,chain"
+rule SecRule ARGS:a "@streq 1" "t:none"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:2,pass,log"
+rule SecMarker END
+rule SecAction "id:3,phase:2,pass,log,msg:'a'"
+request GET /?a=0 1.1
+ids 2 3
+case skipAfter takes the first marker of the name
+rule SecAction "id:1,phase:2,pass,log,skipAfter:END,msg:'a'"
+rule SecAction "id:2,phase:2,pass,log,msg:'a'"
+rule SecMarker END
+rule SecAction "id:3,phase:2,pass,log,msg:'a'"
+rule SecMarker END
+rule SecAction "id:4,phase:2,pass,log,msg:'a'"
+request GET / 1.1
+ids 1 3 4
+case MATCHED_VARS is the target of the next link
+rule SecRule ARGS "@rx ^x" "id:1,phase:2,pass,log,chain"
+rule SecRule MATCHED_VARS "@rx ." "setvar:tx.n=+1"
+request GET /?a=x1&b=x2&c=y 1.1
+ids 1
+is n [2]
+case MATCHED_VARS_NAMES is the target of the next link
+rule SecRule ARGS "@rx ^x" "id:1,phase:2,pass,log,chain"
+rule SecRule MATCHED_VARS_NAMES "@rx ^ARGS:[ab]$" "setvar:tx.n=+1"
+request GET /?a=x1&b=x2&c=y 1.1
+ids 1
+is n [2]
+case MATCHED_VAR with one match
+rule SecRule ARGS "@rx ^y" "id:1,phase:2,pass,log,chain"
+rule SecRule MATCHED_VAR "@streq y" "setvar:tx.v=%{MATCHED_VAR},setvar:tx.w=%{MATCHED_VAR_NAME}"
+request GET /?a=x1&b=x2&c=y 1.1
+ids 1
+is v [y]
+is w [MATCHED_VAR]
+case MATCHED_VAR in setvar is the value of each match
+rule SecRule ARGS "@rx ^x" "id:1,phase:2,pass,log,setvar:tx.k_%{MATCHED_VAR}=%{MATCHED_VAR_NAME}"
+request GET /?a=x1&b=x2&c=y 1.1
+ids 1
+is k_x1 [ARGS:a]
+is k_x2 [ARGS:b]
+no k_y
+case MATCHED_VAR holds the transformed value
+rule SecRule ARGS:a "@streq ab" "id:1,phase:2,pass,log,t:lowercase,chain"
+rule SecRule MATCHED_VAR "@streq ab" "setvar:tx.n=+1"
+rule SecRule ARGS:a "@streq ab" "id:2,phase:2,pass,log,t:lowercase,setvar:tx.v=%{MATCHED_VAR}"
+request GET /?a=AB 1.1
+ids 1 2
+is n [1]
+is v [ab]
+case MATCHED_VARS grows with each link
+rule SecRule ARGS "@rx ^x" "id:1,phase:2,pass,log,chain"
+rule SecRule REQUEST_METHOD "@streq GET" "chain"
+rule SecRule MATCHED_VARS "@rx ." "setvar:tx.n=+1"
+request GET /?a=x1&b=x2&c=y 1.1
+ids 1
+is n [3]
+case MATCHED_VARS of the next link is not extended while it is read
+rule SecRule ARGS "@rx ^x" "id:1,phase:2,pass,log,chain"
+rule SecRule MATCHED_VARS "@rx ." "chain"
+rule SecRule MATCHED_VARS "@rx ." "setvar:tx.n=+1"
+request GET /?a=x1 1.1
+ids 1
+is n [2]
+case MATCHED_VARS is cleared after the rule
+rule SecRule ARGS "@rx ^x" "id:1,phase:2,pass,log"
+rule SecRule &MATCHED_VARS "@eq 0" "id:2,phase:2,pass,log"
+rule SecRule &MATCHED_VAR "@eq 0" "id:3,phase:2,pass,log"
+request GET /?a=x1&b=x2&c=y 1.1
+ids 1 2
+case MATCHED_VARS is cleared after a chain that fails
+rule SecRule ARGS "@rx ^x" "id:1,phase:2,pass,log,chain"
+rule SecRule REQUEST_METHOD "@streq PUT" "t:none"
+rule SecRule &MATCHED_VARS "@eq 0" "id:2,phase:2,pass,log"
+request GET /?a=x1&b=x2&c=y 1.1
+ids 2
+case tx: a change between two rules is seen
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.a=1,msg:'a'"
+rule SecRule TX:a "@streq 1" "id:2,phase:2,pass,log"
+rule SecAction "id:3,phase:2,pass,log,setvar:tx.a=2,msg:'a'"
+rule SecRule TX:a "@streq 1" "id:4,phase:2,pass,log"
+rule SecRule TX:a "@streq 2" "id:5,phase:2,pass,log"
+request GET / 1.1
+ids 1 2 3 5
+case tx: a change between phases is seen
+rule SecRule TX:a "@streq 1" "id:1,phase:2,pass,log"
+rule SecAction "id:2,phase:1,pass,log,setvar:tx.a=1,msg:'a'"
+request GET / 1.1
+ids 2 1
+case tx: names ignore case
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.Name=+1,setvar:tx.NAME=+1,msg:'a'"
+rule SecRule TX:name "@eq 2" "id:2,phase:2,pass,log"
+request GET / 1.1
+ids 1 2
+is name [2]
+case tx: a name made from a value
+rule SecRule ARGS "@rx ^\d" "id:1,phase:2,pass,log,setvar:tx.k_%{MATCHED_VAR}=+1"
+rule SecRule &TX:/^k_/ "@eq 2" "id:2,phase:2,pass,log"
+request GET /?a=1&b=2&c=1 1.1
+ids 1 2
+is k_1 [2]
+is k_2 [1]
+case tx: a key regex as target
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.p_a=1,setvar:tx.P_b=1,setvar:tx.q=1,msg:'a'"
+rule SecRule TX:/^p_/ "@eq 1" "id:2,phase:2,pass,log,setvar:tx.n=+1"
+request GET / 1.1
+ids 1 2
+is n [2]
+case tx: a removed name of a key regex
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.p_a=1,setvar:tx.p_b=1,msg:'a'"
+rule SecRule TX:/^p_/|!TX:p_a "@eq 1" "id:2,phase:2,pass,log,setvar:tx.n=+1"
+request GET / 1.1
+ids 1 2
+is n [1]
+case tx: a key regex that sees a variable set just before
+rule SecRule TX:/^p_/ "@eq 1" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+rule SecAction "id:2,phase:2,pass,log,setvar:tx.p_late=1,msg:'a'"
+rule SecRule TX:/^p_/ "@eq 1" "id:3,phase:2,pass,log,setvar:tx.m=+1"
+request GET / 1.1
+ids 2 3
+no n
+is m [1]
+case tx: unset removes the variable
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.a=1,msg:'a'"
+rule SecAction "id:2,phase:2,pass,log,setvar:!tx.a,msg:'a'"
+rule SecRule &TX:a "@eq 0" "id:3,phase:2,pass,log"
+request GET / 1.1
+ids 1 2 3
+no a
+case tx: a macro as operator argument
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.want=%{REQUEST_HEADERS.x-a},msg:'a'"
+rule SecRule ARGS:a "@streq %{tx.want}" "id:2,phase:2,pass,log"
+request GET /?a=hello 1.1
+header x-a hello
+ids 1 2
+case tx: a number from a variable as operator argument
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.max=3,msg:'a'"
+rule SecRule &ARGS "@gt %{tx.max}" "id:2,phase:2,pass,log"
+request GET /?a=1&b=2&c=3&d=4 1.1
+ids 1 2
+case ctl ruleRemoveById
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveById=2"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log,tag:t-a"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 1 3
+case ctl ruleRemoveById of a range
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveById=2-3"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log,tag:t-a"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 1
+case ctl ruleRemoveById reaches the next phase
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveById=3"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log,tag:t-a"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 1 2
+case ctl ruleRemoveById of a rule that already ran
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveById=2"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 2 1 3
+case ctl ruleRemoveByTag
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveByTag=t-a"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log,tag:t-a"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 1 3
+case ctl ruleRemoveById of a SecAction
+rule SecAction "id:1,phase:1,pass,log,ctl:ruleRemoveById=4,msg:'a'"
+rule SecAction "id:4,phase:1,pass,log,tag:t-a,msg:'a'"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 1 4 3
+case ctl ruleRemoveById of a SecAction, from a rule
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveById=4"
+rule SecAction "id:4,phase:1,pass,log,tag:t-a,msg:'a'"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 1 4 3
+case ctl ruleRemoveByTag of a SecAction
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveByTag=t-a"
+rule SecAction "id:4,phase:1,pass,log,tag:t-a,msg:'a'"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 1 3
+case ctl from a SecAction removes a rule
+rule SecAction "id:1,phase:1,pass,log,ctl:ruleRemoveById=2,msg:'a'"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log,tag:t-a"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 1 3
+case ctl of a chain that fails does not run
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveById=2,chain"
+rule SecRule ARGS:a "@streq 1" "t:none"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log,tag:t-a"
+request GET / 1.1
+ids 2
+case ctl of a later link runs when the chain matches
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,chain"
+rule SecRule ARGS:a "@streq 1" "ctl:ruleRemoveById=2"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log,tag:t-a"
+request GET /?a=1 1.1
+ids 1
+case ctl of a matched link does not run when a later link fails
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,chain"
+rule SecRule REQUEST_METHOD "@streq GET" "ctl:ruleRemoveById=2,chain"
+rule SecRule ARGS:a "@streq 1" "t:none"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log,tag:t-a"
+request GET / 1.1
+ids 2
+case ctl ruleRemoveById removes a whole chain
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveById=2"
+rule SecRule REQUEST_METHOD "@streq GET" "id:2,phase:1,pass,log,setvar:tx.a=+1,chain"
+rule SecRule REQUEST_METHOD "@streq GET" "setvar:tx.b=+1"
+request GET / 1.1
+ids 1
+no a
+no b
+case ctl ruleRemoveTargetById
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS:a"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log,setvar:tx.m=+1"
+request GET /?a=x&b=x 1.1
+ids 1 2 3
+is n [1]
+is m [2]
+case ctl ruleRemoveTargetById, key in another case
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS:A"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log,setvar:tx.m=+1"
+request GET /?a=x&b=x 1.1
+ids 1 2 3
+is n [1]
+is m [2]
+case ctl ruleRemoveTargetById of a collection
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log,setvar:tx.m=+1"
+request GET /?a=x&b=x 1.1
+ids 1 3
+no n
+is m [2]
+case ctl ruleRemoveTargetById, variable in another case
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;args:a"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log,setvar:tx.m=+1"
+request GET /?a=x&b=x 1.1
+ids 1 2 3
+is n [1]
+is m [2]
+case ctl ruleRemoveTargetByTag
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetByTag=t-a;ARGS:a"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log,setvar:tx.m=+1"
+request GET /?a=x&b=x 1.1
+ids 1 2 3
+is n [1]
+is m [2]
+case ctl ruleRemoveTargetById of another collection
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS_GET:a"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule ARGS "@streq x" "id:3,phase:2,pass,log,setvar:tx.m=+1"
+request GET /?a=x&b=x 1.1
+ids 1 2 3
+is n [2]
+is m [2]
+case ctl ruleRemoveTargetById leaves the argument for a cookie removal
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;REQUEST_COOKIES:a"
+rule SecRule ARGS|REQUEST_COOKIES "@streq x" "id:2,phase:2,pass,log,setvar:tx.n=+1"
+request GET /?a=x 1.1
+header Cookie a=x
+ids 1 2
+is n [1]
+case ctl ruleRemoveTargetById in a link of a chain
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS:a"
+rule SecRule ARGS "@streq x" "id:2,phase:2,pass,log,setvar:tx.n=+1,chain"
+rule SecRule ARGS "@streq x" "setvar:tx.m=+1"
+request GET /?a=x&b=x 1.1
+ids 1 2
+is n [1]
+is m [2]
+case ctl ruleRemoveTargetByTag of a SecAction changes nothing
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetByTag=t-a;ARGS:a"
+rule SecAction "id:4,phase:1,pass,log,tag:t-a,msg:'a'"
+rule SecRule REQUEST_METHOD "@streq GET" "id:3,phase:2,pass,log,tag:t-b"
+request GET / 1.1
+ids 1 4 3
+case count: a collection
+rule SecRule &ARGS "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 2
+is n [3]
+is t [1]
+case count: a collection without an argument
+rule SecRule &ARGS|!ARGS:a "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 2
+is n [3]
+is t [1]
+case count: a collection without a key regex
+rule SecRule &ARGS|!ARGS:/^a/ "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 2
+is n [3]
+is t [1]
+case count: a collection without itself
+rule SecRule &ARGS|!ARGS "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids
+no n
+no t
+case count: an argument without itself
+rule SecRule &ARGS:a|!ARGS:a "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids
+no n
+no t
+case count: an argument without the collection
+rule SecRule &ARGS:a|!ARGS "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 2
+is n [2]
+is t [1]
+case count: a collection, ctl removes an argument
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS:a"
+rule SecRule &ARGS "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 1 2
+is n [3]
+is t [1]
+case count: a collection, ctl removes it
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS"
+rule SecRule &ARGS "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 1
+no n
+no t
+case count: an argument, ctl removes it
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS:a"
+rule SecRule &ARGS:a "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 1
+no n
+no t
+case count: an argument, ctl removes it in another case
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS:A"
+rule SecRule &ARGS:a "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 1
+no n
+no t
+case count: an argument, ctl removes the collection
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS"
+rule SecRule &ARGS:a "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 1 2
+is n [2]
+is t [1]
+case count: an argument, ctl removes another
+rule SecRule REQUEST_METHOD "@streq GET" "id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;ARGS:b"
+rule SecRule &ARGS:a "@ge 0" "id:2,phase:2,pass,log,tag:t-a,setvar:'tx.n=%{MATCHED_VAR}',setvar:tx.t=+1"
+request GET /?a=x&b=x&a=y 1.1
+ids 1 2
+is n [2]
+is t [1]
+case a SecAction without msg is not reported
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.n=+1"
+rule SecAction "id:2,phase:2,pass,log,msg:'a'"
+request GET / 1.1
+ids 2
+is n [1]
+case a rule without msg is reported
+rule SecRule REQUEST_METHOD "@unconditionalMatch" "id:1,phase:2,pass,log"
+request GET / 1.1
+ids 1
+case reported: nolog
+rule SecRule ARGS "@contains a" "id:1,phase:2,pass,nolog"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 2
+case reported: log and then nolog
+rule SecRule ARGS "@contains a" "id:1,phase:2,pass,log,nolog"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 2
+case reported: nolog and multiMatch
+rule SecRule ARGS "@contains a" "id:1,phase:2,pass,nolog,multiMatch"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 1 2
+case reported: nolog and multiMatch, two values
+rule SecRule ARGS "@rx (?i)a" "id:1,phase:2,pass,nolog,t:lowercase,multiMatch"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 1 2
+case reported: nolog and multiMatch, negated
+rule SecRule ARGS "!@contains z" "id:1,phase:2,pass,nolog,multiMatch"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 1 2
+case reported: nolog and multiMatch, no match
+rule SecRule ARGS "@contains z" "id:1,phase:2,pass,nolog,multiMatch"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 2
+case reported: nolog chain
+rule SecRule ARGS "@contains a" "id:1,phase:2,pass,nolog,chain"
+rule SecRule ARGS "@contains a" "t:none"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 2
+case reported: nolog chain, multiMatch in link 1
+rule SecRule ARGS "@contains a" "id:1,phase:2,pass,nolog,multiMatch,chain"
+rule SecRule ARGS "@contains a" "t:none"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 1 2
+case reported: nolog chain, multiMatch in link 2
+rule SecRule ARGS "@contains a" "id:1,phase:2,pass,nolog,chain"
+rule SecRule ARGS "@contains a" "t:none,multiMatch"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 1 2
+case reported: nolog chain, multiMatch in link 1, link 2 fails
+rule SecRule ARGS "@contains a" "id:1,phase:2,pass,nolog,multiMatch,chain"
+rule SecRule ARGS "@contains z" "t:none"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 1 2
+case reported: nolog chain, multiMatch in link 2, link 2 fails
+rule SecRule ARGS "@contains a" "id:1,phase:2,pass,nolog,chain"
+rule SecRule ARGS "@contains z" "t:none,multiMatch"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 2
+case reported: nolog chain, multiMatch in link 2, link 1 fails
+rule SecRule ARGS "@contains z" "id:1,phase:2,pass,nolog,chain"
+rule SecRule ARGS "@contains a" "t:none,multiMatch"
+rule SecRule ARGS "@contains a" "id:2,phase:2,pass,log"
+request GET /?q=a&r=Aa 1.1
+ids 2
+case body: form
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule ARGS_POST:b "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.b=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST:a "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.na=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body a=1&b=x+y%21&a=2
+ids 100 101 102 103 104 105 106 107 108
+is err []
+is proc [URLENCODED]
+is body [a=1&b=x+y%21&a=2]
+is len [16]
+is post [3]
+is nf [0]
+is size []
+is b [x y!]
+is na [2]
+case body: form, empty
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+ids 100 101 102 103 104 105 106
+is err []
+is proc [URLENCODED]
+is body []
+is len []
+is post [0]
+is nf [0]
+is size []
+case body: form, content type with a charset
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule ARGS_POST:a "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded; charset=utf-8
+body a=1
+ids 100 101 102 103 104 105 106 107
+is err []
+is proc [URLENCODED]
+is body [a=1]
+is len [3]
+is post [1]
+is nf [0]
+is size []
+is a [1]
+case body: form, bad escape
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule ARGS_POST:a "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body a=%zz
+ids 100 101 102 103 104 105 106 107
+is err []
+is proc [URLENCODED]
+is body [a=%zz]
+is len [5]
+is post [1]
+is nf [0]
+is size []
+is a [%zz]
+case body: no content type
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+request POST / 1.1
+body a=1
+ids 100 101 102 103 104 105 106
+is err [0]
+is proc []
+is body [a=1]
+is len [3]
+is post [0]
+is nf [0]
+is size []
+case body: no content type, empty
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+request POST / 1.1
+ids 100 101 102 103 104 105 106
+is err [0]
+is proc []
+is body []
+is len []
+is post [0]
+is nf [0]
+is size []
+case body: unknown content type
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type text/plain
+body a=1
+ids 100 101 102 103 104 105 106
+is err [0]
+is proc []
+is body [a=1]
+is len [3]
+is post [0]
+is nf [0]
+is size []
+case body: multipart, two files
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule ARGS_POST:p "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.p=%{MATCHED_VAR}'"
+rule SecRule FILES:f1 "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.f1=%{MATCHED_VAR}'"
+rule SecRule FILES:f2 "@unconditionalMatch" "id:109,phase:2,pass,log,setvar:'tx.f2=%{MATCHED_VAR}'"
+rule SecRule FILES_NAMES:f1 "@unconditionalMatch" "id:110,phase:2,pass,log,setvar:'tx.n1=%{MATCHED_VAR}'"
+rule SecRule FILES_NAMES:f2 "@unconditionalMatch" "id:111,phase:2,pass,log,setvar:'tx.n2=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+body-crlf --B\r\nContent-Disposition: form-data; name="f1"; filename="a.txt"\r\n\r\nhello\r\n--B\r\nContent-Disposition: form-data; name="f2"; filename="b.bin"\r\n\r\nworld!!\r\n--B\r\nContent-Disposition: form-data; name="p"\r\n\r\nv\r\n--B--\r\n
+ids 100 101 102 103 104 105 106 107 108 109 110 111
+is err [0]
+is proc [MULTIPART]
+is body [1]
+is len [211]
+is post [1]
+is nf [2]
+is size [12]
+is p [v]
+is f1 [a.txt]
+is f2 [b.bin]
+is n1 [f1]
+is n2 [f2]
+case body: multipart, part headers
+rule SecRule MULTIPART_PART_HEADERS "@rx ." "id:1,phase:2,pass,log,setvar:tx.n=+1"
+rule SecRule MULTIPART_PART_HEADERS:f1 "@rx ^Content-Type: a/b$" "id:2,phase:2,pass,log,setvar:tx.t=+1"
+rule SecRule MULTIPART_PART_HEADERS:f1 "@beginsWith Content-Disposition:" "id:3,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+body-crlf --B\r\nContent-Disposition: form-data; name="f1"; filename="a.txt"\r\nContent-Type: a/b\r\n\r\nx\r\n--B\r\nContent-Disposition: form-data; name="p"\r\n\r\nv\r\n--B--\r\n
+ids 1 2 3
+is n [3]
+is t [1]
+case body: multipart, filename* that differs
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &FILES:f "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR}'"
+rule SecRule FILES_NAMES:f "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.nm=%{MATCHED_VAR}'"
+rule SecRule FILES "@streq a.txt" "id:200,phase:2,pass,log,setvar:tx.f0=+1"
+rule SecRule FILES "@streq b.php" "id:201,phase:2,pass,log,setvar:tx.f1=+1"
+rule SecRule FILES "@streq a b.php" "id:202,phase:2,pass,log,setvar:tx.f2=+1"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+body-crlf --B\r\nContent-Disposition: form-data; name="f"; filename="a.txt"; filename*=UTF-8''b.php\r\n\r\ndata\r\n--B--\r\n
+ids 100 101 102 103 104 105 106 107 108 200 201
+is err [0]
+is proc [MULTIPART]
+is body [1]
+is len [104]
+is post [0]
+is nf [2]
+is size [4]
+is n [2]
+is nm [f]
+is f0 [1]
+is f1 [1]
+no f2
+case body: multipart, filename* that is the same
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &FILES:f "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR}'"
+rule SecRule FILES_NAMES:f "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.nm=%{MATCHED_VAR}'"
+rule SecRule FILES "@streq a.txt" "id:200,phase:2,pass,log,setvar:tx.f0=+1"
+rule SecRule FILES "@streq b.php" "id:201,phase:2,pass,log,setvar:tx.f1=+1"
+rule SecRule FILES "@streq a b.php" "id:202,phase:2,pass,log,setvar:tx.f2=+1"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+body-crlf --B\r\nContent-Disposition: form-data; name="f"; filename="a.txt"; filename*=UTF-8''a.txt\r\n\r\ndata\r\n--B--\r\n
+ids 100 101 102 103 104 105 106 107 108 200
+is err [0]
+is proc [MULTIPART]
+is body [1]
+is len [104]
+is post [0]
+is nf [1]
+is size [4]
+is n [1]
+is nm [f]
+is f0 [1]
+no f1
+no f2
+case body: multipart, filename* alone
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &FILES:f "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR}'"
+rule SecRule FILES_NAMES:f "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.nm=%{MATCHED_VAR}'"
+rule SecRule FILES "@streq a.txt" "id:200,phase:2,pass,log,setvar:tx.f0=+1"
+rule SecRule FILES "@streq b.php" "id:201,phase:2,pass,log,setvar:tx.f1=+1"
+rule SecRule FILES "@streq a b.php" "id:202,phase:2,pass,log,setvar:tx.f2=+1"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+body-crlf --B\r\nContent-Disposition: form-data; name="f"; filename*=UTF-8''a%20b.php\r\n\r\ndata\r\n--B--\r\n
+ids 100 101 102 103 104 105 106 107
+is err [0]
+is proc [MULTIPART]
+is body [1]
+is len [90]
+is post [1]
+is nf [0]
+is size []
+is n [0]
+no nm
+no f0
+no f1
+no f2
+case body: multipart, empty
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule MULTIPART_UNMATCHED_BOUNDARY "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.ub=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+ids 100 101 102 103 104 105 106 107
+is err [0]
+is proc [MULTIPART]
+is body []
+is len []
+is post [0]
+is nf [0]
+is size []
+is ub [0]
+case body: multipart, no parts
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule MULTIPART_UNMATCHED_BOUNDARY "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.ub=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+body-crlf --B--\r\n
+ids 100 101 102 103 104 105 106 107
+is err [0]
+is proc [MULTIPART]
+is body [1]
+is len [7]
+is post [0]
+is nf [0]
+is size []
+is ub [0]
+case body: multipart, unmatched boundary
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule MULTIPART_UNMATCHED_BOUNDARY "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.ub=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST:q "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.q=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+body-crlf --B\r\nContent-Disposition: form-data; name="p"\r\n\r\nv\r\n--C\r\n--B\r\nContent-Disposition: form-data; name="q"\r\n\r\nw\r\n--B--\r\n
+ids 100 101 102 103 104 105 106 107 108
+is err [0]
+is proc [MULTIPART]
+is body [1]
+is len [116]
+is post [2]
+is nf [0]
+is size []
+is ub [2]
+is q [1]
+case body: multipart, no final boundary
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule MULTIPART_UNMATCHED_BOUNDARY "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.ub=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=B
+body-crlf --B\r\nContent-Disposition: form-data; name="p"\r\n\r\nv\r\n
+ids 100 101 102 103 104 105 106 107
+is err [1]
+is proc [MULTIPART]
+is body [1]
+is len [52]
+is post [0]
+is nf [0]
+is size []
+is ub [0]
+case body: multipart, no boundary in the content type
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type multipart/form-data
+body-crlf --B\r\nContent-Disposition: form-data; name="p"\r\n\r\nv\r\n--B--\r\n
+ids 100 101 102 103 104 105 106
+is err [1]
+is proc [MULTIPART]
+is body [1]
+is len [59]
+is post [0]
+is nf [0]
+is size []
+case body: json
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule ARGS:json.a "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+rule SecRule ARGS:json.c.d "@unconditionalMatch" "id:109,phase:2,pass,log,setvar:'tx.d=%{MATCHED_VAR}'"
+rule SecRule &ARGS:json.b.array_0 "@unconditionalMatch" "id:110,phase:2,pass,log,setvar:'tx.b0=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/json
+body {"a":"x","b":[1,true,null],"c":{"d":""}}
+ids 100 101 102 103 104 105 106 107 110
+is err [0]
+is proc []
+is body [{"a":"x","b":[1,true,null],"c":{"d":""}}]
+is len [40]
+is post [0]
+is nf [0]
+is size []
+is all [0]
+no a
+no d
+is b0 [0]
+case body: json, empty
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/json
+ids 100 101 102 103 104 105 106
+is err [0]
+is proc []
+is body []
+is len []
+is post [0]
+is nf [0]
+is size []
+case body: json, broken
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule ARGS:json.a "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/json
+body {"a":"x",
+ids 100 101 102 103 104 105 106
+is err [0]
+is proc []
+is body [{"a":"x",]
+is len [9]
+is post [0]
+is nf [0]
+is size []
+no a
+case body: json, not json
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/json
+body a=1
+ids 100 101 102 103 104 105 106
+is err [0]
+is proc []
+is body [a=1]
+is len [3]
+is post [0]
+is nf [0]
+is size []
+case body: ctl json on a json body
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule ARGS:json.a "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+rule SecRule ARGS:json.c.d "@unconditionalMatch" "id:109,phase:2,pass,log,setvar:'tx.d=%{MATCHED_VAR}'"
+rule SecRule &ARGS:json.b.array_0 "@unconditionalMatch" "id:110,phase:2,pass,log,setvar:'tx.b0=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/json
+body {"a":"x","b":[1,true,null],"c":{"d":""}}
+ids 9 100 101 102 103 104 105 106 107 108 109 110
+is err [0]
+is proc [JSON]
+is body [{"a":"x","b":[1,true,null],"c":{"d":""}}]
+is len [40]
+is post [0]
+is nf [0]
+is size []
+is all [5]
+is a [x]
+is d []
+is b0 [1]
+case body: ctl json on a text body
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule ARGS:json.a "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+rule SecRule ARGS:json.c.d "@unconditionalMatch" "id:109,phase:2,pass,log,setvar:'tx.d=%{MATCHED_VAR}'"
+rule SecRule &ARGS:json.b.array_0 "@unconditionalMatch" "id:110,phase:2,pass,log,setvar:'tx.b0=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type text/plain
+body {"a":"x","b":[1,true,null],"c":{"d":""}}
+ids 9 100 101 102 103 104 105 106 107 108 109 110
+is err [0]
+is proc [JSON]
+is body [{"a":"x","b":[1,true,null],"c":{"d":""}}]
+is len [40]
+is post [0]
+is nf [0]
+is size []
+is all [5]
+is a [x]
+is d []
+is b0 [1]
+case body: ctl json on a form body
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule ARGS:json.a "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST:json.a "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.pa=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body {"a":"x"}
+ids 9 100 101 102 103 104 105 106 107 108
+is err [0]
+is proc [JSON]
+is body [{"a":"x"}]
+is len [9]
+is post [0]
+is nf [0]
+is size []
+is a [x]
+is pa [0]
+case body: ctl json on an empty body
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type text/plain
+ids 9 100 101 102 103 104 105 106
+is err [0]
+is proc [JSON]
+is body []
+is len []
+is post [0]
+is nf [0]
+is size []
+case body: ctl json on a broken body
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type text/plain
+body {"a":"x",
+ids 9 100 101 102 103 104 105 106 107
+is err [1]
+is proc [JSON]
+is body [{"a":"x",]
+is len [9]
+is post [0]
+is nf [0]
+is size []
+is all [1]
+case body: ctl urlencoded on a text body
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=URLENCODED"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule ARGS_POST:a "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type text/plain
+body a=1
+ids 9 100 101 102 103 104 105 106 107
+is err []
+is proc [URLENCODED]
+is body [a=1]
+is len [3]
+is post [1]
+is nf [0]
+is size []
+is a [1]
+case body: ctl urlencoded on a json body
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=URLENCODED"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule ARGS_POST:a "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/json
+body a=1
+ids 9 100 101 102 103 104 105 106 107
+is err []
+is proc [URLENCODED]
+is body [a=1]
+is len [3]
+is post [1]
+is nf [0]
+is size []
+is a [1]
+case body: ctl urlencoded without a content type
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=URLENCODED"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule ARGS_POST:a "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.a=%{MATCHED_VAR}'"
+request POST / 1.1
+body a=1
+ids 9 100 101 102 103 104 105 106 107
+is err []
+is proc [URLENCODED]
+is body [a=1]
+is len [3]
+is post [1]
+is nf [0]
+is size []
+is a [1]
+case body: ctl json, then urlencoded, on a form
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQUEST_METHOD "@streq POST" "id:10,phase:1,pass,log,ctl:requestBodyProcessor=URLENCODED"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.np=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body a=1
+ids 9 10 100 101 102 103 104 105 106 107 108
+is err [1]
+is proc [URLENCODED]
+is body [a=1]
+is len [3]
+is post [0]
+is nf [0]
+is size []
+is all [0]
+is np [0]
+case body: ctl json, then urlencoded, on a json document
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQUEST_METHOD "@streq POST" "id:10,phase:1,pass,log,ctl:requestBodyProcessor=URLENCODED"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.np=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body {"a":"x"}
+ids 9 10 100 101 102 103 104 105 106 107 108
+is err [0]
+is proc [URLENCODED]
+is body [{"a":"x"}]
+is len [9]
+is post [0]
+is nf [0]
+is size []
+is all [1]
+is np [0]
+case body: ctl json, then urlencoded, on a text body
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQUEST_METHOD "@streq POST" "id:10,phase:1,pass,log,ctl:requestBodyProcessor=URLENCODED"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.np=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type text/plain
+body a=1
+ids 9 10 100 101 102 103 104 105 106 107 108
+is err [1]
+is proc [URLENCODED]
+is body [a=1]
+is len [3]
+is post [0]
+is nf [0]
+is size []
+is all [0]
+is np [0]
+case body: ctl urlencoded, then json
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=URLENCODED"
+rule SecRule REQUEST_METHOD "@streq POST" "id:10,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.np=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body {"a":"x"}
+ids 9 10 100 101 102 103 104 105 106 107 108
+is err [0]
+is proc [JSON]
+is body [{"a":"x"}]
+is len [9]
+is post [0]
+is nf [0]
+is size []
+is all [1]
+is np [0]
+case body: ctl xml, then urlencoded, on a form
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule REQUEST_METHOD "@streq POST" "id:10,phase:1,pass,log,ctl:requestBodyProcessor=URLENCODED"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.np=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body a=1
+ids 9 10 100 101 102 103 104 105 106 107 108
+is err [1]
+is proc [URLENCODED]
+is body [a=1]
+is len [3]
+is post [0]
+is nf [0]
+is size []
+is all [0]
+is np [0]
+case body: ctl xml, then urlencoded, on an xml document
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule REQUEST_METHOD "@streq POST" "id:10,phase:1,pass,log,ctl:requestBodyProcessor=URLENCODED"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.np=%{MATCHED_VAR}'"
+rule SecRule &XML:/* "@unconditionalMatch" "id:109,phase:2,pass,log,setvar:'tx.nx=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body <r>x</r>
+ids 9 10 100 101 102 103 104 105 106 107 108 109
+is err [0]
+is proc [URLENCODED]
+is body [<r>x</r>]
+is len [8]
+is post [0]
+is nf [0]
+is size []
+is all [0]
+is np [0]
+is nx [1]
+case body: ctl json, then xml
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQUEST_METHOD "@streq POST" "id:10,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.np=%{MATCHED_VAR}'"
+rule SecRule &XML:/* "@unconditionalMatch" "id:109,phase:2,pass,log,setvar:'tx.nx=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body <r>x</r>
+ids 9 10 100 101 102 103 104 105 106 107 108 109
+is err [0]
+is proc [XML]
+is body [<r>x</r>]
+is len [8]
+is post [0]
+is nf [0]
+is size []
+is all [0]
+is np [0]
+is nx [1]
+case body: ctl xml, then json
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule REQUEST_METHOD "@streq POST" "id:10,phase:1,pass,log,ctl:requestBodyProcessor=JSON"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.body=%{MATCHED_VAR}'"
+rule SecRule REQUEST_BODY_LENGTH "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.len=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log,setvar:'tx.post=%{MATCHED_VAR}'"
+rule SecRule &FILES "@unconditionalMatch" "id:105,phase:2,pass,log,setvar:'tx.nf=%{MATCHED_VAR}'"
+rule SecRule FILES_COMBINED_SIZE "@unconditionalMatch" "id:106,phase:2,pass,log,setvar:'tx.size=%{MATCHED_VAR}'"
+rule SecRule &ARGS "@unconditionalMatch" "id:107,phase:2,pass,log,setvar:'tx.all=%{MATCHED_VAR}'"
+rule SecRule &ARGS_POST "@unconditionalMatch" "id:108,phase:2,pass,log,setvar:'tx.np=%{MATCHED_VAR}'"
+rule SecRule &XML:/* "@unconditionalMatch" "id:109,phase:2,pass,log,setvar:'tx.nx=%{MATCHED_VAR}'"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body {"a":"x"}
+ids 9 10 100 101 102 103 104 105 106 107 108 109
+is err [0]
+is proc [JSON]
+is body [{"a":"x"}]
+is len [9]
+is post [0]
+is nf [0]
+is size []
+is all [1]
+is np [0]
+is nx [0]
+case name of a count of all arguments
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=1,msg:'a'"
+rule SecRule &ARGS "@ge 0" "id:2,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+request GET /?Ab=1&c=2 1.1
+header x-ab 1
+ids 1 2
+is n [ARGS]
+is v [2]
+case name of a count of an argument
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=1,msg:'a'"
+rule SecRule &ARGS:Ab "@ge 0" "id:2,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+request GET /?Ab=1&c=2 1.1
+header x-ab 1
+ids 1 2
+is n [ARGS:Ab]
+is v [1]
+case name of a count of an argument in another case
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=1,msg:'a'"
+rule SecRule &ARGS:aB "@ge 0" "id:2,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+request GET /?Ab=1&c=2 1.1
+header x-ab 1
+ids 1 2
+is n [ARGS:aB]
+is v [1]
+case name of a count of a missing argument
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=1,msg:'a'"
+rule SecRule &ARGS:No "@ge 0" "id:2,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+request GET /?Ab=1&c=2 1.1
+header x-ab 1
+ids 1 2
+is n [ARGS:No]
+is v [0]
+case name of a count of a header
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=1,msg:'a'"
+rule SecRule &REQUEST_HEADERS:X-Ab "@ge 0" "id:2,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+request GET /?Ab=1&c=2 1.1
+header x-ab 1
+ids 1 2
+is n [REQUEST_HEADERS:X-Ab]
+is v [1]
+case name of a count of a TX key
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=1,msg:'a'"
+rule SecRule &TX:MyKey "@ge 0" "id:2,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+request GET /?Ab=1&c=2 1.1
+header x-ab 1
+ids 1 2
+is n [TX:MyKey]
+is v [1]
+case name of a TX key with capitals, as written
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=Val,msg:'a'"
+rule SecRule TX:MyKey "@streq Val" "id:2,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+request GET / 1.1
+ids 1 2
+is n [TX:MyKey]
+is v [Val]
+case name of a TX key with capitals, in another case
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=Val,msg:'a'"
+rule SecRule TX:mykey "@streq Val" "id:2,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+request GET / 1.1
+ids 1 2
+is n [TX:mykey]
+is v [Val]
+case name of a TX key with capitals, found by a key regex
+rule SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=Val,msg:'a'"
+rule SecRule TX:/^my/ "@streq Val" "id:2,phase:2,pass,log,setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+request GET / 1.1
+ids 1 2
+is n [TX:MyKey]
+is v [Val]
+case xml: text and attributes
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule XML:/* "@contains evil" "id:1,phase:2,pass,log,setvar:tx.n=+1,setvar:'tx.t=%{MATCHED_VAR_NAME} %{MATCHED_VAR}'"
+rule SecRule XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+rule SecRule XML://@* "@streq evil1" "id:3,phase:2,pass,log,setvar:'tx.f=%{MATCHED_VAR_NAME} %{MATCHED_VAR}'"
+rule SecRule ARGS "@rx ." "id:4,phase:2,pass,log"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 1 2 3
+is n [1]
+is t [XML:/* evil3more]
+is m [2]
+is f [XML://@* evil1]
+case xml: text left out in the rule
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule XML:/*|XML://@*|!XML:/* "@contains evil" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 1 2
+is n [2]
+is m [3]
+case xml: text left out by SecRuleUpdateTargetById
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:1,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRuleUpdateTargetById 1 "!XML:/*"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 1 2
+is n [2]
+is m [3]
+case xml: text left out by SecRuleUpdateTargetByTag
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:1,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRuleUpdateTargetByTag t-a "!XML:/*"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 1 2
+is n [2]
+is m [3]
+case xml: text left out by ctl:ruleRemoveTargetById
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecAction "id:8,phase:1,pass,log,ctl:ruleRemoveTargetById=1;XML:/*,msg:'a'"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:1,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 8 1 2
+is n [2]
+is m [3]
+case xml: text left out by ctl:ruleRemoveTargetByTag
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecAction "id:8,phase:1,pass,log,ctl:ruleRemoveTargetByTag=t-a;XML:/*,msg:'a'"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:1,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 8 1 2
+is n [2]
+is m [3]
+case xml: attributes left out in the rule
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule XML:/*|XML://@*|!XML://@* "@contains evil" "id:1,phase:2,pass,log,setvar:tx.n=+1"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 1 2
+is n [1]
+is m [3]
+case xml: attributes left out by SecRuleUpdateTargetById
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:1,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRuleUpdateTargetById 1 "!XML://@*"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 1 2
+is n [1]
+is m [3]
+case xml: attributes left out by SecRuleUpdateTargetByTag
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:1,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRuleUpdateTargetByTag t-a "!XML://@*"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 1 2
+is n [1]
+is m [3]
+case xml: attributes left out by ctl:ruleRemoveTargetById
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecAction "id:8,phase:1,pass,log,ctl:ruleRemoveTargetById=1;XML://@*,msg:'a'"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:1,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 8 1 2
+is n [1]
+is m [3]
+case xml: attributes left out by ctl:ruleRemoveTargetByTag
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecAction "id:8,phase:1,pass,log,ctl:ruleRemoveTargetByTag=t-a;XML://@*,msg:'a'"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:1,phase:2,pass,log,tag:t-a,setvar:tx.n=+1"
+rule SecRule XML:/*|XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.m=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 8 1 2
+is n [1]
+is m [3]
+case xml: whole document
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &XML:/* "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.nt=%{MATCHED_VAR}'"
+rule SecRule &XML://@* "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.na=%{MATCHED_VAR}'"
+rule SecRule XML:/* "@contains evil" "id:1,phase:2,pass,log,setvar:tx.t=+1"
+rule SecRule XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.a=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1" b="ok"><c d="evil2">evil3</c>more</r>
+ids 9 100 101 102 103 1 2
+is err [0]
+is proc [XML]
+is nt [1]
+is na [3]
+is t [1]
+is a [2]
+case xml: empty body
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &XML:/* "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.nt=%{MATCHED_VAR}'"
+rule SecRule &XML://@* "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.na=%{MATCHED_VAR}'"
+rule SecRule XML:/* "@contains evil" "id:1,phase:2,pass,log,setvar:tx.t=+1"
+rule SecRule XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.a=+1"
+request POST / 1.1
+header Content-Type text/xml
+ids 9 100 101 102 103
+is err [1]
+is proc [XML]
+is nt [0]
+is na [0]
+no t
+no a
+case xml: not xml
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &XML:/* "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.nt=%{MATCHED_VAR}'"
+rule SecRule &XML://@* "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.na=%{MATCHED_VAR}'"
+rule SecRule XML:/* "@contains evil" "id:1,phase:2,pass,log,setvar:tx.t=+1"
+rule SecRule XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.a=+1"
+request POST / 1.1
+header Content-Type text/xml
+body evil
+ids 9 100 101 102 103
+is err [1]
+is proc [XML]
+is nt [0]
+is na [0]
+no t
+no a
+case xml: broken document
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &XML:/* "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.nt=%{MATCHED_VAR}'"
+rule SecRule &XML://@* "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.na=%{MATCHED_VAR}'"
+rule SecRule XML:/* "@contains evil" "id:1,phase:2,pass,log,setvar:tx.t=+1"
+rule SecRule XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.a=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <r a="evil1"><c>evil2</r>
+ids 9 100 101 102 103 1 2
+is err [1]
+is proc [XML]
+is nt [1]
+is na [1]
+is t [1]
+is a [1]
+case xml: internal DTD
+rule SecRule REQUEST_METHOD "@streq POST" "id:9,phase:1,pass,log,ctl:requestBodyProcessor=XML"
+rule SecRule REQBODY_ERROR "@unconditionalMatch" "id:100,phase:2,pass,log,setvar:'tx.err=%{MATCHED_VAR}'"
+rule SecRule REQBODY_PROCESSOR "@unconditionalMatch" "id:101,phase:2,pass,log,setvar:'tx.proc=%{MATCHED_VAR}'"
+rule SecRule &XML:/* "@unconditionalMatch" "id:102,phase:2,pass,log,setvar:'tx.nt=%{MATCHED_VAR}'"
+rule SecRule &XML://@* "@unconditionalMatch" "id:103,phase:2,pass,log,setvar:'tx.na=%{MATCHED_VAR}'"
+rule SecRule XML:/* "@contains evil" "id:1,phase:2,pass,log,setvar:tx.t=+1"
+rule SecRule XML://@* "@contains evil" "id:2,phase:2,pass,log,setvar:tx.a=+1"
+request POST / 1.1
+header Content-Type text/xml
+body <!DOCTYPE r [<!ENTITY e "evil1">]><r a="evil2">&e;</r>
+ids 9 100 101 102 103
+is err [1]
+is proc [XML]
+is nt [0]
+is na [0]
+no t
+no a

@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Builds the reference tools and checks the shared vectors against libmodsecurity:
-# the transformation and operator vectors (reference.cc, cases.py) and the request
-# body vectors in vectors/body/ (body.cc, body_cases.py).
+# the transformation and operator vectors (reference.cc, cases.py), the request
+# body vectors in vectors/body/ (body.cc, body_cases.py) and the rule evaluation
+# vectors in vectors/transaction/ (reference.cc, transaction_cases.py) and the
+# ones with the pinned CRS in vectors/transaction-crs/ (transaction_crs.py).
 #
 #   ci/reference/run.sh             regenerate, fail when the committed files differ
 #   ci/reference/run.sh update      regenerate and replace the committed files
@@ -135,6 +137,8 @@ generate() {
         }
     done
     generate_body "$out/body"
+    python3 -I "$SRC/transaction_cases.py" "$WORK/reference" "$out/transaction"
+    python3 -I "$SRC/transaction_crs.py" "$WORK/reference" "$WORK/crs" "$out/transaction-crs"
 }
 
 # Writes the request body vectors to $1.
@@ -252,6 +256,18 @@ run_check() {
         echo "error: a changed body vector was not noticed" >&2
         return 1
     fi
+    cp "$VECTORS/body/form.tv" "$WORK/changed/body/form.tv"
+    sed -i '0,/^ids 1/s//ids 9/' "$WORK/changed/transaction/transaction.tv"
+    if same_vectors "$WORK/changed" "$WORK/vectors" >/dev/null; then
+        echo "error: a changed expected id was not noticed" >&2
+        return 1
+    fi
+    cp "$VECTORS/transaction/transaction.tv" "$WORK/changed/transaction/transaction.tv"
+    sed -i '0,/^ids [0-9]/s/^ids [0-9]*/ids 9/' "$WORK/changed/transaction-crs/crs.tv"
+    if same_vectors "$WORK/changed" "$WORK/vectors" >/dev/null; then
+        echo "error: a changed CRS id was not noticed" >&2
+        return 1
+    fi
     echo "vectors match libmodsecurity $VERSION"
 }
 
@@ -268,6 +284,10 @@ run_update() {
     mkdir -p "$VECTORS/body"
     rm -f "$VECTORS"/body/*.tv
     cp "$WORK"/vectors/body/*.tv "$VECTORS/body/"
+    mkdir -p "$VECTORS/transaction"
+    cp "$WORK"/vectors/transaction/*.tv "$VECTORS/transaction/"
+    mkdir -p "$VECTORS/transaction-crs"
+    cp "$WORK"/vectors/transaction-crs/*.tv "$VECTORS/transaction-crs/"
 }
 
 run_seclang() {
