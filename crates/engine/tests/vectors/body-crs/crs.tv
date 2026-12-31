@@ -1,0 +1,972 @@
+# libmodsecurity 3.0.19 with its base rules and the pinned CRS. Format: FORMAT. Written by ci/reference/run.sh.
+case ordinary form
+kind ordinary
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 39
+body note=Please%20deliver%20on%20Tuesday%2E
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 4
+ids 920273 949110
+is blocking_inbound_anomaly_score [10]
+is detection_inbound_anomaly_score [10]
+case ordinary json
+kind ordinary
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/json
+header Content-Length 37
+body {"note":"Please deliver on Tuesday."}
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 4
+ids 920273 949110
+is blocking_inbound_anomaly_score [10]
+is detection_inbound_anomaly_score [10]
+case ordinary multipart
+kind ordinary
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 103
+body --XyZzy7d1a\r\nContent-Disposition: form-data; name="note"\r\n\r\nPlease deliver on Tuesday.\r\n--XyZzy7d1a--\r\n
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids 920272 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+level 4
+ids 920272 920273 949110
+is blocking_inbound_anomaly_score [15]
+is detection_inbound_anomaly_score [15]
+case ordinary xml
+kind ordinary
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 54
+body <order><note>Please deliver on Tuesday.</note></order>
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 4
+ids 920273 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+case sqli in a form body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 65
+body note=admin%27%20UNION%20SELECT%20password%20FROM%20users%2D%2D%20
+expect 942
+level 1
+ids 942100 942190 942270 949110
+is blocking_inbound_anomaly_score [15]
+is detection_inbound_anomaly_score [15]
+level 2
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 3
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 4
+ids 920273 942100 942180 942190 942200 942260 942270 942432 942440 942480 949110
+is blocking_inbound_anomaly_score [53]
+is detection_inbound_anomaly_score [53]
+case sqli in a json body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/json
+header Content-Length 53
+body {"note":"admin' UNION SELECT password FROM users-- "}
+expect 942
+level 1
+ids 942100 942190 942270 949110
+is blocking_inbound_anomaly_score [15]
+is detection_inbound_anomaly_score [15]
+level 2
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 3
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 4
+ids 920273 942100 942180 942190 942200 942260 942270 942432 942440 942480 949110
+is blocking_inbound_anomaly_score [53]
+is detection_inbound_anomaly_score [53]
+case sqli in a multipart body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 119
+body --XyZzy7d1a\r\nContent-Disposition: form-data; name="note"\r\n\r\nadmin' UNION SELECT password FROM users-- \r\n--XyZzy7d1a--\r\n
+expect 942
+level 1
+ids 942100 942190 942270 949110
+is blocking_inbound_anomaly_score [15]
+is detection_inbound_anomaly_score [15]
+level 2
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 3
+ids 920272 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [45]
+is detection_inbound_anomaly_score [45]
+level 4
+ids 920272 920273 942100 942180 942190 942200 942260 942270 942432 942440 942480 949110
+is blocking_inbound_anomaly_score [58]
+is detection_inbound_anomaly_score [58]
+case sqli in a xml body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 70
+body <order><note>admin' UNION SELECT password FROM users-- </note></order>
+expect 942
+level 1
+ids 942100 942190 942270 949110
+is blocking_inbound_anomaly_score [15]
+is detection_inbound_anomaly_score [15]
+level 2
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 3
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 4
+ids 920273 942100 942180 942190 942200 942260 942270 942432 942440 942480 949110
+is blocking_inbound_anomaly_score [48]
+is detection_inbound_anomaly_score [48]
+case xss in a form body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 60
+body note=%3Cscript%3Ealert%28document%2Ecookie%29%3C%2Fscript%3E
+expect 941
+level 1
+ids 941100 941110 941160 941180 941390 949110
+is blocking_inbound_anomaly_score [25]
+is detection_inbound_anomaly_score [25]
+level 2
+ids 941100 941110 941160 941180 941320 941390 942131 942134 949110
+is blocking_inbound_anomaly_score [35]
+is detection_inbound_anomaly_score [35]
+level 3
+ids 941100 941110 941160 941180 941320 941390 942131 942134 942431 949110
+is blocking_inbound_anomaly_score [38]
+is detection_inbound_anomaly_score [38]
+level 4
+ids 920273 941100 941110 941160 941180 941320 941390 942131 942134 942431 942432 949110
+is blocking_inbound_anomaly_score [51]
+is detection_inbound_anomaly_score [51]
+case xss in a json body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/json
+header Content-Length 50
+body {"note":"<script>alert(document.cookie)</script>"}
+expect 941
+level 1
+ids 941100 941110 941160 941180 941390 949110
+is blocking_inbound_anomaly_score [25]
+is detection_inbound_anomaly_score [25]
+level 2
+ids 941100 941110 941160 941180 941320 941390 942131 942134 949110
+is blocking_inbound_anomaly_score [35]
+is detection_inbound_anomaly_score [35]
+level 3
+ids 941100 941110 941160 941180 941320 941390 942131 942134 942431 949110
+is blocking_inbound_anomaly_score [38]
+is detection_inbound_anomaly_score [38]
+level 4
+ids 920273 941100 941110 941160 941180 941320 941390 942131 942134 942431 942432 949110
+is blocking_inbound_anomaly_score [51]
+is detection_inbound_anomaly_score [51]
+case xss in a multipart body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 116
+body --XyZzy7d1a\r\nContent-Disposition: form-data; name="note"\r\n\r\n<script>alert(document.cookie)</script>\r\n--XyZzy7d1a--\r\n
+expect 941
+level 1
+ids 941100 941110 941160 941180 941390 949110
+is blocking_inbound_anomaly_score [25]
+is detection_inbound_anomaly_score [25]
+level 2
+ids 941100 941110 941160 941180 941320 941390 942131 942134 949110
+is blocking_inbound_anomaly_score [35]
+is detection_inbound_anomaly_score [35]
+level 3
+ids 920272 941100 941110 941160 941180 941320 941390 942131 942134 942431 949110
+is blocking_inbound_anomaly_score [43]
+is detection_inbound_anomaly_score [43]
+level 4
+ids 920272 920273 941100 941110 941160 941180 941320 941390 942131 942134 942431 942432 949110
+is blocking_inbound_anomaly_score [56]
+is detection_inbound_anomaly_score [56]
+case xss in a xml body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 79
+body <order><note>&lt;script&gt;alert(document.cookie)&lt;/script&gt;</note></order>
+expect 941
+level 1
+ids 941100 941110 941160 941180 941390 949110
+is blocking_inbound_anomaly_score [25]
+is detection_inbound_anomaly_score [25]
+level 2
+ids 941100 941110 941160 941180 941320 941390 942131 942134 949110
+is blocking_inbound_anomaly_score [35]
+is detection_inbound_anomaly_score [35]
+level 3
+ids 941100 941110 941160 941180 941320 941390 942131 942134 942431 949110
+is blocking_inbound_anomaly_score [38]
+is detection_inbound_anomaly_score [38]
+level 4
+ids 920273 941100 941110 941160 941180 941320 941390 942131 942134 942431 942432 949110
+is blocking_inbound_anomaly_score [46]
+is detection_inbound_anomaly_score [46]
+case lfi in a form body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 53
+body note=%2E%2E%2F%2E%2E%2F%2E%2E%2F%2E%2E%2Fetc%2Fpasswd
+expect 930
+level 1
+ids 930100 930110 930120 932160 949110
+is blocking_inbound_anomaly_score [20]
+is detection_inbound_anomaly_score [20]
+level 2
+ids 930100 930110 930120 932160 932236 949110
+is blocking_inbound_anomaly_score [25]
+is detection_inbound_anomaly_score [25]
+level 3
+ids 930100 930110 930120 932160 932236 942460 949110
+is blocking_inbound_anomaly_score [28]
+is detection_inbound_anomaly_score [28]
+level 4
+ids 920273 930100 930110 930120 932160 932236 942460 949110
+is blocking_inbound_anomaly_score [38]
+is detection_inbound_anomaly_score [38]
+case lfi in a json body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/json
+header Content-Length 33
+body {"note":"../../../../etc/passwd"}
+expect 930
+level 1
+ids 930100 930110 930120 932160 949110
+is blocking_inbound_anomaly_score [20]
+is detection_inbound_anomaly_score [20]
+level 2
+ids 930100 930110 930120 932160 932236 949110
+is blocking_inbound_anomaly_score [25]
+is detection_inbound_anomaly_score [25]
+level 3
+ids 930100 930110 930120 932160 932236 942460 949110
+is blocking_inbound_anomaly_score [28]
+is detection_inbound_anomaly_score [28]
+level 4
+ids 920273 930100 930110 930120 932160 932236 942460 949110
+is blocking_inbound_anomaly_score [38]
+is detection_inbound_anomaly_score [38]
+case lfi in a multipart body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 99
+body --XyZzy7d1a\r\nContent-Disposition: form-data; name="note"\r\n\r\n../../../../etc/passwd\r\n--XyZzy7d1a--\r\n
+expect 930
+level 1
+ids 930100 930110 930120 932160 949110
+is blocking_inbound_anomaly_score [20]
+is detection_inbound_anomaly_score [20]
+level 2
+ids 930100 930110 930120 932160 932236 949110
+is blocking_inbound_anomaly_score [25]
+is detection_inbound_anomaly_score [25]
+level 3
+ids 920272 930100 930110 930120 932160 932236 942460 949110
+is blocking_inbound_anomaly_score [33]
+is detection_inbound_anomaly_score [33]
+level 4
+ids 920272 920273 930100 930110 930120 932160 932236 942460 949110
+is blocking_inbound_anomaly_score [43]
+is detection_inbound_anomaly_score [43]
+case lfi in a xml body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 50
+body <order><note>../../../../etc/passwd</note></order>
+expect 930
+level 1
+ids 930100 930110 930120 932160 949110
+is blocking_inbound_anomaly_score [20]
+is detection_inbound_anomaly_score [20]
+level 2
+ids 930100 930110 930120 932160 932236 949110
+is blocking_inbound_anomaly_score [25]
+is detection_inbound_anomaly_score [25]
+level 3
+ids 930100 930110 930120 932160 932236 949110
+is blocking_inbound_anomaly_score [25]
+is detection_inbound_anomaly_score [25]
+level 4
+ids 920273 930100 930110 930120 932160 932236 949110
+is blocking_inbound_anomaly_score [30]
+is detection_inbound_anomaly_score [30]
+case xss in an xml attribute
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 46
+body <a b="&lt;script&gt;alert(1)&lt;/script&gt;"/>
+expect 941
+level 1
+ids 941100 941110 941160 941390 949110
+is blocking_inbound_anomaly_score [20]
+is detection_inbound_anomaly_score [20]
+level 2
+ids 941100 941110 941160 941320 941390 942131 942134 949110
+is blocking_inbound_anomaly_score [30]
+is detection_inbound_anomaly_score [30]
+level 3
+ids 941100 941110 941160 941320 941390 942131 942134 942431 949110
+is blocking_inbound_anomaly_score [33]
+is detection_inbound_anomaly_score [33]
+level 4
+ids 920273 941100 941110 941160 941320 941390 942131 942134 942431 942432 949110
+is blocking_inbound_anomaly_score [41]
+is detection_inbound_anomaly_score [41]
+case sqli in a soap body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/soap+xml
+header Content-Length 70
+body <order><note>admin' UNION SELECT password FROM users-- </note></order>
+expect 942
+level 1
+ids 942100 942190 942270 949110
+is blocking_inbound_anomaly_score [15]
+is detection_inbound_anomaly_score [15]
+level 2
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 3
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 4
+ids 920273 942100 942180 942190 942200 942260 942270 942432 942440 942480 949110
+is blocking_inbound_anomaly_score [48]
+is detection_inbound_anomaly_score [48]
+case sqli in a text/xml body
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type text/xml
+header Content-Length 70
+body <order><note>admin' UNION SELECT password FROM users-- </note></order>
+expect 942
+level 1
+ids 942100 942190 942270 949110
+is blocking_inbound_anomaly_score [15]
+is detection_inbound_anomaly_score [15]
+level 2
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 3
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 4
+ids 920273 942100 942180 942190 942200 942260 942270 942432 942440 942480 949110
+is blocking_inbound_anomaly_score [48]
+is detection_inbound_anomaly_score [48]
+case json type with a charset and capitals
+kind attack
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type Application/JSON; charset=utf-8
+header Content-Length 53
+body {"note":"admin' UNION SELECT password FROM users-- "}
+expect 942
+level 1
+ids 942100 942190 942270 949110
+is blocking_inbound_anomaly_score [15]
+is detection_inbound_anomaly_score [15]
+level 2
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 3
+ids 942100 942180 942190 942200 942260 942270 942440 942480 949110
+is blocking_inbound_anomaly_score [40]
+is detection_inbound_anomaly_score [40]
+level 4
+ids 920273 942100 942180 942190 942200 942260 942270 942432 942440 942480 949110
+is blocking_inbound_anomaly_score [53]
+is detection_inbound_anomaly_score [53]
+case malformed form
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 12
+body note=%zz&b=1
+expect 920240
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 920240
+is blocking_inbound_anomaly_score [3]
+is detection_inbound_anomaly_score [3]
+level 3
+ids 920240 920272 949110
+is blocking_inbound_anomaly_score [13]
+is detection_inbound_anomaly_score [13]
+level 4
+ids 920240 920272 920273 949110
+is blocking_inbound_anomaly_score [23]
+is detection_inbound_anomaly_score [23]
+case cut off form
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 19
+body note=abc%C3%A9&b=%4
+expect 920240
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 920240
+is blocking_inbound_anomaly_score [3]
+is detection_inbound_anomaly_score [3]
+level 3
+ids 920240 920272 949110
+is blocking_inbound_anomaly_score [18]
+is detection_inbound_anomaly_score [18]
+level 4
+ids 920240 920272 920273 949110
+is blocking_inbound_anomaly_score [33]
+is detection_inbound_anomaly_score [33]
+case malformed json
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/json
+header Content-Length 9
+body {"note":}
+expect 200002
+level 1
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 4
+ids 200002 920273 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+case cut off json
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/json
+header Content-Length 14
+body {"note":"deliv
+expect 200002
+level 1
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 4
+ids 200002 920273 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+case malformed xml
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 22
+body <order><note>x</order>
+expect 200002
+level 1
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 4
+ids 200002 920273 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+case cut off xml
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 18
+body <order><note>deliv
+expect 200002
+level 1
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 4
+ids 200002 920273 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+case malformed multipart
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 75
+body --XyZzy7d1a\r\nContent-Disposition: form-data; name=a"b\r\n\r\n1\r\n--XyZzy7d1a--\r\n
+expect 200002
+level 1
+ids 200002 200003
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 200002 200003
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids 200002 200003 920272 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+level 4
+ids 200002 200003 920272 920273 949110
+is blocking_inbound_anomaly_score [10]
+is detection_inbound_anomaly_score [10]
+case cut off multipart
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 62
+body --XyZzy7d1a\r\nContent-Disposition: form-data; name="a"\r\n\r\ndeliv
+expect 200002
+level 1
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 200002
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids 200002 920272 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+level 4
+ids 200002 920272 920273 949110
+is blocking_inbound_anomaly_score [10]
+is detection_inbound_anomaly_score [10]
+case multipart with data after the end
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 79
+body --XyZzy7d1a\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n--XyZzy7d1a--\r\nmore
+expect 200003
+level 1
+ids 200003
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 200003
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids 200003 920272 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+level 4
+ids 200003 920272 920273 949110
+is blocking_inbound_anomaly_score [10]
+is detection_inbound_anomaly_score [10]
+case multipart with a line like a boundary first
+kind error
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 84
+body --other\r\n--XyZzy7d1a\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n--XyZzy7d1a--\r\n
+expect 200004
+level 1
+ids 200003 200004
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 2
+ids 200003 200004
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+level 3
+ids 200003 200004 920272 949110
+is blocking_inbound_anomaly_score [5]
+is detection_inbound_anomaly_score [5]
+level 4
+ids 200003 200004 920272 920273 949110
+is blocking_inbound_anomaly_score [10]
+is detection_inbound_anomaly_score [10]
+case gzip body
+kind encoded
+request POST /api/orders 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Encoding gzip
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 12
+body \x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x03\x00
+expect 920450
+level 1
+ids 920250 920270 920450 949110
+is blocking_inbound_anomaly_score [13]
+is detection_inbound_anomaly_score [13]
+level 2
+ids 920250 920270 920271 920450 942440 949110
+is blocking_inbound_anomaly_score [23]
+is detection_inbound_anomaly_score [23]
+level 3
+ids 920250 920270 920271 920272 920450 942440 949110
+is blocking_inbound_anomaly_score [33]
+is detection_inbound_anomaly_score [33]
+level 4
+ids 920250 920270 920271 920272 920273 920450 942440 949110
+is blocking_inbound_anomaly_score [43]
+is detection_inbound_anomaly_score [43]
+case 999 arguments, form
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 1995
+body a=1
+repeat 498 &a=1
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 999 arguments, json
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/json
+header Content-Length 1005
+body {"a":[1
+repeat 498 ,1
+body ]}
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 999 arguments, multipart
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 29955
+repeat 499 --XyZzy7d1a\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n
+body --XyZzy7d1a--\r\n
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 999 arguments, xml
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 29
+body <order><note>x</note></order>
+level 1
+ids
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 1000 arguments, form
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 1999
+body a=1
+repeat 499 &a=1
+level 1
+ids 200007
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 1000 arguments, json
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/json
+header Content-Length 1007
+body {"a":[1
+repeat 499 ,1
+body ]}
+level 1
+ids 200007
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 1000 arguments, multipart
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 30015
+repeat 500 --XyZzy7d1a\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n
+body --XyZzy7d1a--\r\n
+level 1
+ids 200007
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 1000 arguments, xml
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 29
+body <order><note>x</note></order>
+level 1
+ids 200007
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 1001 arguments, form
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/x-www-form-urlencoded
+header Content-Length 2003
+body a=1
+repeat 500 &a=1
+level 1
+ids 200007
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 1001 arguments, json
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/json
+header Content-Length 1009
+body {"a":[1
+repeat 500 ,1
+body ]}
+level 1
+ids 200002 200007
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 1001 arguments, multipart
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type multipart/form-data; boundary=XyZzy7d1a
+header Content-Length 30075
+repeat 501 --XyZzy7d1a\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n
+body --XyZzy7d1a--\r\n
+level 1
+ids 200002 200007
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]
+case 1001 arguments, xml
+kind limit
+request POST /api/orders?q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1&q=1 1.1
+header Host example.com
+header User-Agent Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0
+header Accept text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
+header Content-Type application/xml
+header Content-Length 29
+body <order><note>x</note></order>
+level 1
+ids 200007
+is blocking_inbound_anomaly_score [0]
+is detection_inbound_anomaly_score [0]

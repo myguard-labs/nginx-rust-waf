@@ -1,0 +1,319 @@
+# libmodsecurity 3.0.19, request-side cases of the SecLang specification. Format: FORMAT. Written by ci/reference/run.sh.
+case arguments of the query
+rule SecRule ARGS_GET:k "@streq two" "id:100,phase:2,pass,log"
+rule SecRule &ARGS_GET:k "@eq 2" "id:101,phase:2,pass,log"
+rule SecRule ARGS_GET_NAMES "@streq z" "id:102,phase:2,pass,log"
+rule SecRule &ARGS_GET_NAMES "@eq 3" "id:103,phase:2,pass,log"
+rule SecRule ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log"
+rule SecRule &ARGS_GET "@eq 0" "id:105,phase:2,pass,log"
+request GET /?k=one&k=two&z=3 1.1
+ids 100 101 102 103
+case arguments of an empty query
+rule SecRule ARGS_GET:k "@streq two" "id:100,phase:2,pass,log"
+rule SecRule &ARGS_GET:k "@eq 2" "id:101,phase:2,pass,log"
+rule SecRule ARGS_GET_NAMES "@streq z" "id:102,phase:2,pass,log"
+rule SecRule &ARGS_GET_NAMES "@eq 3" "id:103,phase:2,pass,log"
+rule SecRule ARGS_POST "@unconditionalMatch" "id:104,phase:2,pass,log"
+rule SecRule &ARGS_GET "@eq 0" "id:105,phase:2,pass,log"
+request GET / 1.1
+ids 105
+case arguments of query and form together
+rule SecRule ARGS_POST:f "@streq 77" "id:120,phase:2,pass,log"
+rule SecRule ARGS_GET:f "@streq 77" "id:121,phase:2,pass,log"
+rule SecRule &ARGS "@eq 2" "id:122,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@streq f" "id:123,phase:2,pass,log"
+rule SecRule ARGS_NAMES "@streq q" "id:124,phase:2,pass,log"
+rule SecRule ARGS_COMBINED_SIZE "@eq 5" "id:125,phase:2,pass,log"
+rule SecRule ARGS_GET_NAMES "@streq f" "id:126,phase:2,pass,log"
+rule SecRule ARGS_POST_NAMES "@streq q" "id:127,phase:2,pass,log"
+request POST /?q=8 1.1
+header Content-Type application/x-www-form-urlencoded
+body f=77
+ids 120 122 123 124 125
+case form decoding
+rule SecRule &ARGS_POST:e "@eq 1" "id:140,phase:2,pass,log"
+rule SecRule ARGS_POST:e "@rx ^$" "id:141,phase:2,pass,log"
+rule SecRule ARGS_POST:s "@streq m n o" "id:142,phase:2,pass,log"
+rule SecRule ARGS_POST:bad "@streq %qq" "id:143,phase:2,pass,log"
+rule SecRule &ARGS_POST:alone "@eq 1" "id:144,phase:2,pass,log"
+rule SecRule &ARGS_POST "@eq 4" "id:145,phase:2,pass,log"
+rule SecRule REQUEST_BODY_LENGTH "@eq 29" "id:146,phase:2,pass,log"
+rule SecRule &ARGS_POST "@eq 6" "id:147,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body e=&s=m+n%20o&bad=%qq&&alone&&
+ids 140 141 142 143 144 146 147
+case parts of the request line
+rule SecRule REQUEST_URI "@streq /a/b/c.cgi?n=4" "id:200,phase:2,pass,log"
+rule SecRule REQUEST_URI_RAW "@streq /a/b/c.cgi?n=4" "id:201,phase:2,pass,log"
+rule SecRule REQUEST_FILENAME "@streq /a/b/c.cgi" "id:202,phase:2,pass,log"
+rule SecRule REQUEST_BASENAME "@streq c.cgi" "id:203,phase:2,pass,log"
+rule SecRule QUERY_STRING "@streq n=4" "id:204,phase:2,pass,log"
+rule SecRule REQUEST_METHOD "@streq GET" "id:205,phase:2,pass,log"
+rule SecRule REQUEST_PROTOCOL "@streq HTTP/1.1" "id:206,phase:2,pass,log"
+rule SecRule REQUEST_LINE "@streq GET /a/b/c.cgi?n=4 HTTP/1.1" "id:207,phase:2,pass,log"
+request GET /a/b/c.cgi?n=4 1.1
+ids 200 201 202 203 204 205 206 207
+case escapes in the request target
+rule SecRule REQUEST_URI "@streq /m n/kZ+l.cgi?v=Z+w&u=%41&t=%g1" "id:220,phase:2,pass,log"
+rule SecRule REQUEST_FILENAME "@streq /m n/kZ+l.cgi" "id:221,phase:2,pass,log"
+rule SecRule REQUEST_BASENAME "@streq kZ+l.cgi" "id:222,phase:2,pass,log"
+rule SecRule REQUEST_URI_RAW "@streq /m%20n/k%5A+l.cgi?v=%5A+w&u=%2541&t=%g1" "id:223,phase:2,pass,log"
+rule SecRule QUERY_STRING "@streq v=%5A+w&u=%2541&t=%g1" "id:224,phase:2,pass,log"
+rule SecRule ARGS_GET:v "@streq Z w" "id:225,phase:2,pass,log"
+request GET /m%20n/k%5A+l.cgi?v=%5A+w&u=%2541&t=%g1 1.1
+ids 220 221 222 223 224 225
+case headers by name
+rule SecRule REQUEST_HEADERS:x-mark "@streq Value" "id:300,phase:1,pass,log"
+rule SecRule REQUEST_HEADERS_NAMES "@rx ^X-Mark$" "id:301,phase:1,pass,log"
+rule SecRule REQUEST_HEADERS_NAMES "@rx ^x-mark$" "id:302,phase:1,pass,log"
+rule SecRule REQUEST_HEADERS "@contains Val" "id:303,phase:1,pass,log"
+rule SecRule &REQUEST_HEADERS:X-MARK "@eq 2" "id:304,phase:1,pass,log"
+rule SecRule REQUEST_HEADERS:X-Absent "!@streq x" "id:305,phase:1,pass,log"
+request GET / 1.1
+header X-Mark Value
+header x-mark other
+ids 300 301 302 303 304
+case repeated cookie names
+rule SecRule REQUEST_COOKIES:s "@streq 9" "id:320,phase:1,pass,log"
+rule SecRule &REQUEST_COOKIES:s "@eq 2" "id:321,phase:1,pass,log"
+rule SecRule REQUEST_COOKIES_NAMES "@streq t" "id:322,phase:1,pass,log"
+rule SecRule &REQUEST_COOKIES "@eq 3" "id:323,phase:1,pass,log"
+request GET / 1.1
+header Cookie s=7; t=8; s=9
+ids 320 321 322 323
+case no cookie header
+rule SecRule REQUEST_COOKIES:s "@streq 9" "id:320,phase:1,pass,log"
+rule SecRule &REQUEST_COOKIES:s "@eq 2" "id:321,phase:1,pass,log"
+rule SecRule REQUEST_COOKIES_NAMES "@streq t" "id:322,phase:1,pass,log"
+rule SecRule &REQUEST_COOKIES "@eq 3" "id:323,phase:1,pass,log"
+request GET / 1.1
+ids
+case counts of single values without a body
+rule SecRule &REQUEST_URI "@eq 1" "id:400,phase:1,pass,log"
+rule SecRule &REQUEST_METHOD "@eq 1" "id:401,phase:1,pass,log"
+rule SecRule &ARGS_GET "@eq 0" "id:402,phase:1,pass,log"
+rule SecRule &REQBODY_PROCESSOR "@eq 1" "id:403,phase:2,pass,log"
+rule SecRule &REQUEST_BODY "@eq 1" "id:404,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "!@streq JSON" "id:405,phase:2,pass,log"
+rule SecRule &REQBODY_ERROR "@eq 1" "id:406,phase:2,pass,log"
+rule SecRule &REQUEST_BODY_LENGTH "@eq 1" "id:407,phase:2,pass,log"
+request GET / 1.1
+ids 400 401 402 403 404 405 406 407
+case counts of single values with a form
+rule SecRule &REQUEST_URI "@eq 1" "id:400,phase:1,pass,log"
+rule SecRule &REQUEST_METHOD "@eq 1" "id:401,phase:1,pass,log"
+rule SecRule &ARGS_GET "@eq 0" "id:402,phase:1,pass,log"
+rule SecRule &REQBODY_PROCESSOR "@eq 1" "id:403,phase:2,pass,log"
+rule SecRule &REQUEST_BODY "@eq 1" "id:404,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "!@streq JSON" "id:405,phase:2,pass,log"
+rule SecRule &REQBODY_ERROR "@eq 1" "id:406,phase:2,pass,log"
+rule SecRule &REQUEST_BODY_LENGTH "@eq 1" "id:407,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body w=1
+ids 400 401 402 403 404 405 406 407
+case address of the client
+rule SecRule REMOTE_ADDR "@ipMatch 127.0.0.0/8" "id:420,phase:1,pass,log"
+rule SecRule REMOTE_ADDR "@ipMatch 198.51.100.0/24" "id:421,phase:1,pass,log"
+rule SecRule UNIQUE_ID "!@rx ^$" "id:422,phase:1,pass,log"
+request GET / 1.1
+ids 420 422
+case error message of a broken JSON body
+rule SecRule REQUEST_HEADERS:Content-Type "@beginsWith application/json" "id:500,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON"
+rule SecRule REQBODY_ERROR "@eq 1" "id:501,phase:2,pass,log,chain"
+rule SecRule REQBODY_ERROR_MSG "!@rx ^$" "t:none"
+rule SecRule REQBODY_ERROR_MSG "@rx ^$" "id:502,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/json
+body {"k":
+ids 501
+case no error message of a good JSON body
+rule SecRule REQUEST_HEADERS:Content-Type "@beginsWith application/json" "id:500,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON"
+rule SecRule REQBODY_ERROR "@eq 1" "id:501,phase:2,pass,log,chain"
+rule SecRule REQBODY_ERROR_MSG "!@rx ^$" "t:none"
+rule SecRule REQBODY_ERROR_MSG "@rx ^$" "id:502,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/json
+body {"k":1}
+ids 502
+case raw body of a form
+rule SecRule REQUEST_HEADERS:Content-Type "@beginsWith application/json" "id:500,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON"
+rule SecRule REQUEST_BODY "@streq g=1&h=2" "id:510,phase:2,pass,log"
+rule SecRule REQUEST_BODY_LENGTH "@eq 7" "id:511,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:512,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq JSON" "id:513,phase:2,pass,log"
+rule SecRule &ARGS_POST "@eq 0" "id:514,phase:2,pass,log"
+rule SecRule REQUEST_BODY "@contains g" "id:515,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/x-www-form-urlencoded
+body g=1&h=2
+ids 510 511 512 515
+case raw body of a JSON document
+rule SecRule REQUEST_HEADERS:Content-Type "@beginsWith application/json" "id:500,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON"
+rule SecRule REQUEST_BODY "@streq g=1&h=2" "id:510,phase:2,pass,log"
+rule SecRule REQUEST_BODY_LENGTH "@eq 7" "id:511,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:512,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq JSON" "id:513,phase:2,pass,log"
+rule SecRule &ARGS_POST "@eq 0" "id:514,phase:2,pass,log"
+rule SecRule REQUEST_BODY "@contains g" "id:515,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/json
+body {"g":1}
+ids 511 513 514 515
+case raw body of an unknown type
+rule SecRule REQUEST_HEADERS:Content-Type "@beginsWith application/json" "id:500,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON"
+rule SecRule REQUEST_BODY "@streq g=1&h=2" "id:510,phase:2,pass,log"
+rule SecRule REQUEST_BODY_LENGTH "@eq 7" "id:511,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:512,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq JSON" "id:513,phase:2,pass,log"
+rule SecRule &ARGS_POST "@eq 0" "id:514,phase:2,pass,log"
+rule SecRule REQUEST_BODY "@contains g" "id:515,phase:2,pass,log"
+request POST / 1.1
+header Content-Type text/plain
+body g=1&h=2
+ids 510 511 514 515
+case no body with a JSON content type
+rule SecRule REQUEST_HEADERS:Content-Type "@beginsWith application/json" "id:500,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON"
+rule SecRule REQUEST_BODY "@streq g=1&h=2" "id:510,phase:2,pass,log"
+rule SecRule REQUEST_BODY_LENGTH "@eq 7" "id:511,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq URLENCODED" "id:512,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq JSON" "id:513,phase:2,pass,log"
+rule SecRule &ARGS_POST "@eq 0" "id:514,phase:2,pass,log"
+rule SecRule REQUEST_BODY "@contains g" "id:515,phase:2,pass,log"
+request GET / 1.1
+header Content-Type application/json
+ids 513 514
+case names of the values of a JSON body
+rule SecRule REQUEST_HEADERS:Content-Type "@beginsWith application/json" "id:500,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON"
+rule SecRule &ARGS_POST "@ge 4" "id:520,phase:2,pass,log"
+rule SecRule ARGS_POST "@streq deep" "id:521,phase:2,pass,log"
+rule SecRule ARGS_NAMES "@rx (?:^|\.)c$" "id:522,phase:2,pass,log"
+rule SecRule &ARGS_GET "@eq 0" "id:523,phase:2,pass,log"
+rule SecRule ARGS_POST:json.a.b "@streq 1" "id:524,phase:2,pass,log"
+rule SecRule ARGS:json.list.array_1 "@streq 6" "id:525,phase:2,pass,log"
+request POST / 1.1
+header Content-Type application/json
+body {"a":{"b":1,"c":"deep"},"list":[5,6]}
+ids 522 523 525
+case two files and a field
+rule SecRule ARGS_POST:note "@streq hi" "id:540,phase:2,pass,log"
+rule SecRule &ARGS_POST "@eq 1" "id:541,phase:2,pass,log"
+rule SecRule &FILES "@eq 2" "id:542,phase:2,pass,log"
+rule SecRule FILES:one "@streq p.txt" "id:543,phase:2,pass,log"
+rule SecRule &FILES_NAMES "@eq 2" "id:544,phase:2,pass,log"
+rule SecRule FILES_NAMES "@streq two" "id:545,phase:2,pass,log"
+rule SecRule FILES_COMBINED_SIZE "@eq 9" "id:546,phase:2,pass,log"
+rule SecRule MULTIPART_PART_HEADERS:one "@contains filename" "id:547,phase:2,pass,log"
+rule SecRule REQBODY_PROCESSOR "@streq MULTIPART" "id:548,phase:2,pass,log"
+rule SecRule MULTIPART_STRICT_ERROR "@eq 0" "id:549,phase:2,pass,log"
+request POST / 1.1
+header Content-Type multipart/form-data; boundary=b0
+body-crlf --b0\r\nContent-Disposition: form-data; name="note"\r\n\r\nhi\r\n--b0\r\nContent-Disposition: form-data; name="one"; filename="p.txt"\r\nContent-Type: text/plain\r\n\r\n1234\r\n--b0\r\nContent-Disposition: form-data; name="two"; filename="q.txt"\r\nContent-Type: text/plain\r\n\r\n56789\r\n--b0--\r\n
+ids 540 541 542 543 544 545 546 547 548 549
+case external entity of an XML body is not read
+rule SecRule REQUEST_HEADERS:Content-Type "@contains xml" "id:560,phase:1,pass,nolog,ctl:requestBodyProcessor=XML"
+rule SecRule XML://@* "@streq w" "id:561,phase:2,pass,log"
+rule SecRule XML:/* "@rx root:" "id:562,phase:2,pass,log"
+rule SecRule XML:/* "@contains tail" "id:563,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 0" "id:564,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:565,phase:2,pass,log"
+request POST / 1.1
+header Content-Type text/xml
+body <?xml version="1.0"?><!DOCTYPE d [<!ENTITY e SYSTEM "file:///etc/passwd">]><d a="w">&e;tail</d>
+ids 565
+case external entity that an XML body does not use
+rule SecRule REQUEST_HEADERS:Content-Type "@contains xml" "id:560,phase:1,pass,nolog,ctl:requestBodyProcessor=XML"
+rule SecRule XML://@* "@streq w" "id:561,phase:2,pass,log"
+rule SecRule XML:/* "@rx root:" "id:562,phase:2,pass,log"
+rule SecRule XML:/* "@contains tail" "id:563,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 0" "id:564,phase:2,pass,log"
+rule SecRule REQBODY_ERROR "@eq 1" "id:565,phase:2,pass,log"
+request POST / 1.1
+header Content-Type text/xml
+body <?xml version="1.0"?><!DOCTYPE d [<!ENTITY e SYSTEM "file:///etc/passwd">]><d a="w">tail</d>
+ids 565
+case captures read by later rules
+rule SecRule ARGS_GET:p "@rx ^(\d+):(\d+)$" "id:600,phase:1,pass,log,capture,setvar:tx.left=%{TX.1}"
+rule SecRule TX:left "@streq 31" "id:601,phase:1,pass,log"
+rule SecRule TX:0 "@streq 31:41" "id:602,phase:1,pass,log"
+rule SecRule TX:2 "@streq 41" "id:603,phase:1,pass,log"
+rule SecRule TX:3 "@unconditionalMatch" "id:604,phase:1,pass,log"
+request GET /?p=31:41 1.1
+ids 600 601 602 603
+case names in lower case
+rule SecRule ARGS:Name "@streq 1" "id:620,phase:1,pass,log"
+rule SecRule REQUEST_HEADERS:X-KEY "@streq y" "id:621,phase:1,pass,log"
+rule SecRule ARGS:/^NAME$/ "@streq 1" "id:622,phase:1,pass,log"
+rule SecRule ARGS_NAMES:/^name$/ "@unconditionalMatch" "id:623,phase:1,pass,log"
+rule SecAction "id:630,phase:1,pass,nolog,setvar:tx.Total=5"
+rule SecRule TX:TOTAL "@eq 5" "id:631,phase:1,pass,log"
+rule SecRule TX:/^TOTAL$/ "@eq 5" "id:632,phase:1,pass,log"
+rule SecAction "id:633,phase:1,pass,nolog,setvar:tx.total=+1"
+rule SecRule TX:tOtAl "@eq 6" "id:634,phase:1,pass,log"
+rule SecRule &TX:total "@eq 1" "id:635,phase:1,pass,log"
+request GET /?name=1 1.1
+header x-key y
+ids 620 621 622 623 631 632 634 635
+case names in upper case
+rule SecRule ARGS:Name "@streq 1" "id:620,phase:1,pass,log"
+rule SecRule REQUEST_HEADERS:X-KEY "@streq y" "id:621,phase:1,pass,log"
+rule SecRule ARGS:/^NAME$/ "@streq 1" "id:622,phase:1,pass,log"
+rule SecRule ARGS_NAMES:/^name$/ "@unconditionalMatch" "id:623,phase:1,pass,log"
+rule SecAction "id:630,phase:1,pass,nolog,setvar:tx.Total=5"
+rule SecRule TX:TOTAL "@eq 5" "id:631,phase:1,pass,log"
+rule SecRule TX:/^TOTAL$/ "@eq 5" "id:632,phase:1,pass,log"
+rule SecAction "id:633,phase:1,pass,nolog,setvar:tx.total=+1"
+rule SecRule TX:tOtAl "@eq 6" "id:634,phase:1,pass,log"
+rule SecRule &TX:total "@eq 1" "id:635,phase:1,pass,log"
+request GET /?NAME=1 1.1
+ids 620 622 623 631 632 634 635
+case macros in an argument
+rule SecRule ARGS_GET:a "@streq %{ARGS_GET.b}" "id:650,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq %{tx.never}" "id:651,phase:1,pass,log"
+rule SecRule ARGS_GET:e "@streq %{tx.never}" "id:652,phase:1,pass,log"
+rule SecRule ARGS_GET:h "@streq %{REQUEST_HEADERS.host}" "id:653,phase:1,pass,log"
+request GET /?a=j&b=j&e=&h=site 1.1
+header Host site
+ids 650 652 653
+case a rule id is not a skipAfter label
+rule SecRule ARGS_GET:a "@streq 1" "id:700,phase:1,pass,log,skipAfter:701"
+rule SecRule ARGS_GET:a "@streq 1" "id:701,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq 1" "id:702,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq 1" "id:703,phase:2,pass,log"
+request GET /?a=1 1.1
+ids 700 703
+case a marker among rules of a later phase
+rule SecRule ARGS_GET:a "@streq 1" "id:710,phase:1,pass,log,skipAfter:LATER"
+rule SecRule ARGS_GET:a "@streq 1" "id:711,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq 1" "id:712,phase:2,pass,log"
+rule SecMarker LATER
+rule SecRule ARGS_GET:a "@streq 1" "id:713,phase:2,pass,log"
+request GET /?a=1 1.1
+ids 710 712 713
+case rules removed and changed after they load
+rule SecRule ARGS_GET:a "@streq 1" "id:720,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq 1" "id:721,phase:1,pass,log,tag:'gone.now'"
+rule SecRule ARGS_GET:a "@streq 1" "id:722,phase:1,pass,log,tag:'gonexnow'"
+rule SecRule ARGS_GET:a "@streq 1" "id:723,phase:1,pass,log"
+rule SecRule ARGS_GET:a|ARGS_GET:b "@streq 1" "id:724,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq 1" "id:725,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq 1" "id:726,phase:1,pass,log"
+rule SecRuleRemoveById 720 725-729
+rule SecRuleRemoveByTag gone.now
+rule SecRuleUpdateTargetById 724 "!ARGS_GET:a"
+request GET /?a=1 1.1
+ids 722 723
+case a changed target keeps the other one
+rule SecRule ARGS_GET:a "@streq 1" "id:720,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq 1" "id:721,phase:1,pass,log,tag:'gone.now'"
+rule SecRule ARGS_GET:a "@streq 1" "id:722,phase:1,pass,log,tag:'gonexnow'"
+rule SecRule ARGS_GET:a "@streq 1" "id:723,phase:1,pass,log"
+rule SecRule ARGS_GET:a|ARGS_GET:b "@streq 1" "id:724,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq 1" "id:725,phase:1,pass,log"
+rule SecRule ARGS_GET:a "@streq 1" "id:726,phase:1,pass,log"
+rule SecRuleRemoveById 720 725-729
+rule SecRuleRemoveByTag gone.now
+rule SecRuleUpdateTargetById 724 "!ARGS_GET:a"
+request GET /?b=1 1.1
+ids 724

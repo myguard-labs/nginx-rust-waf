@@ -384,20 +384,24 @@ fn compile(rules: &RuleSet, number: u32, negated: bool) -> Result<Matcher, Arc<s
             argument,
         });
     }
-    let argument = rules.strings.get(operator.argument);
-    let data: Vec<(&str, &[u8])> = operator
-        .data
-        .and_then(|data| {
-            // The loader read the one file that the whole argument names.
-            let file = std::str::from_utf8(argument).ok()?.trim();
-            Some((file, &*rules.data[data as usize].bytes))
-        })
-        .into_iter()
-        .collect();
-    let argument = match data.first() {
-        Some((file, _)) => file.as_bytes(),
-        None => argument,
-    };
+    let mut argument = rules.strings.get(operator.argument);
+    let mut data: Vec<(&str, &[u8])> = Vec::new();
+    // The loader read one file per name of `@pmFromFile`, and otherwise the one file that
+    // the whole argument names.
+    if let Some(list) = operator.data
+        && let Ok(names) = std::str::from_utf8(argument)
+    {
+        let names = names.trim();
+        argument = names.as_bytes();
+        let files = rules.indexes.get(list);
+        let bytes = files.iter().map(|&file| &*rules.data[file as usize].bytes);
+        if operator.op == Op::PmFromFile {
+            let names = names.split(' ').filter(|name| !name.is_empty());
+            data.extend(names.zip(bytes));
+        } else {
+            data.extend(std::iter::once(names).zip(bytes));
+        }
+    }
     let options = Options {
         negated,
         ..Options::default()

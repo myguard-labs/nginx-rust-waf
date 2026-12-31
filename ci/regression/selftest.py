@@ -3,13 +3,16 @@
 # SPDX-License-Identifier: BSD-2-Clause
 """Checks the runner on a small made-up CRS tree with a made-up engine.
 
-The fake engine "matches" the rule ids written in the X-Ids header.
+The fake engine "matches" the rule ids written in the X-Ids header. With SELFTEST_ENGINE
+(an engine command) the same cases also run on that engine, with a rule that does the same.
 """
 
 import contextlib
 import io
+import os
 import select
 import shlex
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -26,7 +29,8 @@ for line in sys.stdin:
     if b"X-Crash" in h: sys.exit(3)
     if b"X-Hang" in h: time.sleep(60)
     if b"X-Twice" in h: print("ids=-")
-    print("ids=" + (h.get(b"X-Ids", b"").decode() or "-"), flush=True)
+    left = " left_out=" + h[b"X-Left"].decode() if b"X-Left" in h else ""
+    print("ids=" + (h.get(b"X-Ids", b"").decode() or "-") + left, flush=True)
     if b"X-Late" in h: time.sleep(0.5); print("ids=-", flush=True)
     if b"X-Stay" in h: sys.stdin.read(); time.sleep(60)
     if b"X-Close" in h: sys.stdin.read(); os.close(1); time.sleep(60)
@@ -148,6 +152,30 @@ def unread_request():
     check("answer to an unread request", (0, got), 0, "without reading")
 
 
+def real_engine(work, engine):
+    """A wrong expectation fails with a real engine too."""
+    crs, expected = work / "real", work / "real.txt"
+    tree(crs)
+    (crs / "rules").mkdir()
+    (crs / "crs-setup.conf.example").write_text("")
+    (crs / "rules" / "REQUEST-1.conf").write_text(
+        'SecRule REQUEST_HEADERS:X-Ids "@streq 100" "id:100,phase:1,pass,log"\n')
+    check("real engine, update", call(crs, expected, engine, "--update"), 0,
+          "pass=3 fail=1 skip=3")
+    good = expected.read_text()
+    check("real engine, equal", call(crs, expected, engine), 0, "equal to the expectation")
+    expected.write_text(good.replace("fail 100-3 missing 100\n", ""))
+    check("real engine, wrong expectation", call(crs, expected, engine), 1,
+          "100-3: fail missing 100")
+    # A wildcard next to a rules file that is named without a folder.
+    (work / "bare.conf").write_text("Include bare-*.part\n")
+    (work / "bare-1.part").write_text('SecAction "id:7,phase:1,pass,log,msg:x"\n')
+    done = subprocess.run([*shlex.split(engine), "bare.conf"], cwd=work, text=True,
+                          input="474554 2f 312e31 -\n", capture_output=True, check=False)
+    check("real engine, wildcard without a folder",
+          (done.returncode, done.stdout + done.stderr), 0, "ids=7 ")
+
+
 def main():
     unit()
     unread_request()
@@ -163,6 +191,13 @@ def main():
         check("update", call(crs, expected, engine, "--update"), 0, "pass=3 fail=1 skip=3")
         good = expected.read_text()
         check("equal", call(crs, expected, engine), 0, "equal to the expectation")
+        flagged = work / "flagged"
+        tree(flagged, ', X-Left: "waf_x"')
+        check("what the engine left out is printed",
+              call(flagged, work / "flagged.txt", engine, "--update"), 0,
+              "100-3: the engine left out: waf_x")
+        if os.environ.get("SELFTEST_ENGINE"):
+            real_engine(work, os.environ["SELFTEST_ENGINE"])
 
         expected.write_text(good.replace("fail 100-3 missing 100\n", ""))
         check("wrong expectation", call(crs, expected, engine), 1, "100-3: fail missing 100")

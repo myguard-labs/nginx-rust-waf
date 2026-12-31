@@ -9,6 +9,10 @@ against an engine and compares every result with a committed expectation.
 
 `run.sh` lists the variables that select another engine, expectation or CRS tree.
 
+`ci/run.sh regression` also runs our engine, the line program
+`crates/engine/examples/request.rs`, against `expected-waf-engine.txt`. There
+the text after `#` on a `fail` line says why the engine differs from libmodsecurity.
+
 ## Engine contract
 
 The engine is a command. The runner appends one argument, the rules file.
@@ -20,8 +24,8 @@ The engine is a command. The runner appends one argument, the rules file.
   encoded, `-` for an empty field: `METHOD URI VERSION BODY [NAME VALUE]...`.
   VERSION is `1.1`, without `HTTP/`. The body is complete and already dechunked.
 - stdout: for each request one line, flushed: `ids=-` or `ids=920100,942100`,
-  the ids of the rules that logged in phases 1 and 2 and in logging. Anything
-  after a space is ignored.
+  the ids of the rules that logged in phases 1 and 2 and in logging. A word
+  `left_out=NAME,...` after the ids is printed with its case; the rest is ignored.
 - One process serves many requests; each request is its own transaction. The
   process ends with status 0 when stdin ends.
 

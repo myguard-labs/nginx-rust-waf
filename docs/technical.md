@@ -22,6 +22,11 @@ bench gets detention.
 
 ## Parts of the engine
 
+- [base rules](../conf/waf-base.conf) is the file to load before the CRS: it
+  picks the JSON and XML parsers by Content-Type and reports a body that could
+  not be parsed, under the rule ids of libmodsecurity's recommended
+  configuration. A compressed body is not unpacked; CRS rule 920450 reports its
+  `Content-Encoding` header.
 - [`body`](../crates/engine/src/body/mod.rs) parses form, JSON, multipart and
   XML request bodies. The JSON parser names every string, number, `true`, `false`
   and `null` after its path (`json.a.array_0.b`). The names and values it builds
@@ -56,7 +61,10 @@ bench gets detention.
 - [`transaction`](../crates/engine/src/transaction/mod.rs) runs the rules of
   phases 1 and 2 on one request, in the order of libmodsecurity 3.0.19, and
   reports which ones matched. It stops no request. Work over a limit is left
-  out and sets a flag.
+  out and sets a flag. Rule and target exclusions, also those of `ctl`, hold
+  for one request. The caller can give the engine extra checks for a phase:
+  they read the values of a request after its rules and report findings, which
+  are kept apart from the rule matches and cannot change them.
 - [`transform`](../crates/engine/src/transform/mod.rs) has the transformations
   of the CRS (`t:`).
 - [`tx`](../crates/engine/src/tx/mod.rs) keeps the TX variables of a request:
