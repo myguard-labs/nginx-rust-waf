@@ -193,11 +193,23 @@ HTTP/2, keep-alive, concurrent requests, bodies and a reload. Its list `SILENT` 
 the attacks in a body that are not noticed yet. One that is noticed while it is on
 the list fails the test.
 
+The [leak test](../ci/module-leak-test.sh), `ci/run.sh module-leak-test`, loads the
+probe of nginx-module-testkit beside the module. The testkit is fetched at the commit
+in `.github/versions.env`; none of it is part of the module. The probe reports the
+descriptors, the cycle pool and the private memory of the worker. An ordinary request,
+an attack and requests with a body must leave descriptors and the cycle pool as they
+were. After 2000 requests these must be the same, and the private memory of the worker
+may grow by less than 4 MiB. After ten reloads the descriptors of the master and the
+descriptors and cycle pool of the worker must be the same, and the memory of the
+master may grow by less than 8 MiB. A copy of the module with a planted descriptor
+leak or cycle pool leak must fail. The test does not see a small leak on the Rust heap,
+and it does not abort a body or force an allocation or other failure.
+
 ## What CI checks
 
 - **Build and test** checks the engine dependency boundary and its negative
   control, runs the engine test command and Clippy, builds the pinned nginx and
-  release module, then checks the exports, loader behaviour and directives, with
+  release module, then checks the exports, loader behaviour, directives and leaks, with
   the default compiler and again with Clang (`WAF_CC=clang`). A planted warning must stop
   each nginx build. It also compiles the engine alone for Windows GNU and
   FreeBSD. That is a compile check: nothing runs on those systems.
