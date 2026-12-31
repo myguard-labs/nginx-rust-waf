@@ -31,6 +31,7 @@ use waf_engine::transaction::{Engine, Event, Transaction};
 use crate::body::{self, Body};
 use crate::conf::{Location, Switch};
 use crate::event::{Line, is_body_error};
+use crate::fail::forced;
 use crate::limit;
 use crate::request::{waf_body, waf_body_for_put, waf_chunked, waf_variable};
 use crate::request_line::RequestLine;
@@ -133,7 +134,7 @@ unsafe fn start(r: *mut ngx_http_request_t) -> Result<bool, &'static str> {
         return Ok(false);
     };
     // SAFETY: the pool of a live request.
-    if !unsafe { first_time(request.pool) }? {
+    if !unsafe { first_time(request.pool, forced(request, b"fail-mark")) }? {
         return Ok(false);
     }
     let id = Module::main_conf(request).ok_or("no configuration of the http block")?;
@@ -172,7 +173,11 @@ unsafe fn start(r: *mut ngx_http_request_t) -> Result<bool, &'static str> {
     inspection.log(request, true);
     // SAFETY: the pool is live, and nginx has a place for each module in `ctx`.
     unsafe {
-        let waiting = in_pool(request.pool, Some(inspection));
+        let waiting = if forced(request, b"fail-state") {
+            ptr::null_mut()
+        } else {
+            in_pool(request.pool, Some(inspection))
+        };
         if waiting.is_null() {
             return Err("no memory");
         }
@@ -259,7 +264,7 @@ impl Inspection {
 /// # Safety
 ///
 /// `pool` is live.
-unsafe fn first_time(pool: *mut ngx_pool_t) -> Result<bool, &'static str> {
+unsafe fn first_time(pool: *mut ngx_pool_t, fail: bool) -> Result<bool, &'static str> {
     /// Only its address counts: nothing else in nginx can have it.
     static MARK: u8 = 0;
     let mark: *mut c_void = ptr::addr_of!(MARK).cast_mut().cast();
@@ -273,7 +278,11 @@ unsafe fn first_time(pool: *mut ngx_pool_t) -> Result<bool, &'static str> {
             }
             next = cleanup.next;
         }
-        let cleanup = ngx_pool_cleanup_add(pool, 0).as_mut();
+        let cleanup = if fail {
+            None
+        } else {
+            ngx_pool_cleanup_add(pool, 0).as_mut()
+        };
         cleanup.ok_or("no memory")?.data = mark;
     }
     Ok(true)

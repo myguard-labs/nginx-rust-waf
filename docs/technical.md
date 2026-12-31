@@ -236,12 +236,18 @@ probe of nginx-module-testkit beside the module. The testkit is fetched at the c
 in `.github/versions.env`; none of it is part of the module. The probe reports the
 descriptors, the cycle pool and the private memory of the worker. An ordinary request,
 an attack and requests with a body must leave descriptors and the cycle pool as they
-were. After 2000 requests these must be the same, and the private memory of the worker
-may grow by less than 4 MiB. After ten reloads the descriptors of the master and the
+were. A client that leaves, a broken chunk and a chunked body over the size limit must
+also free the connection, and the next request must be served. After 2000 requests these
+must be the same, and the private memory of the worker may grow by less than 4 MiB.
+After ten reloads while requests run the descriptors of the master and the
 descriptors and cycle pool of the worker must be the same, and the memory of the
 master may grow by less than 8 MiB. A copy of the module with a planted descriptor
-leak or cycle pool leak must fail. The test does not see a small leak on the Rust heap,
-and it does not abort a body or force an allocation or other failure.
+leak or cycle pool leak must fail. A module built with the Cargo feature
+`test-alloc-failure` makes three allocations for a request fail: the pool cleanup mark,
+the state that waits for the body and the copy of a body. The request must pass, with a
+line in the log. Allocations inside the engine are not forced. A release build refuses the
+feature. Valgrind runs a short mix of requests, for leaks on the Rust heap and memory
+errors; a planted leak must fail it.
 
 ## What CI checks
 
