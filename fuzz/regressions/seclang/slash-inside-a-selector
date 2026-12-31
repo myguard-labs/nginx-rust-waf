@@ -1,0 +1,2 @@
+SecRule "ARGS:/a/b/|!ARGS:/a,ARGS://,ARGS:'/a|b/'" "@rx x" "id:1,phase:2,pass,ctl:ruleRemoveTargetById=1;ARGS:/a/b/"
+SecRuleUpdateTargetById 1 !ARGS:/a/b/

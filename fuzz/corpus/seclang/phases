@@ -1,0 +1,5 @@
+# a comment \
+SecRule hidden
+SecRule "ARGS_GET:'/a b/'" "@validateByteRange 1-255" "id:4,phase:2,pass,multiMatch"
+SecRule TX:a "@ge %{tx.b}" "id:5,phase:4,pass,chain"
+  SecRule &TX:x "@eq 0"

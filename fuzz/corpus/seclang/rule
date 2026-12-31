@@ -1,0 +1,5 @@
+SecDefaultAction "phase:2,log,pass"
+SecRule ARGS|!ARGS:foo|REQUEST_HEADERS:/^x-/ "@rx (?i)a\"b" \
+    "id:1,phase:2,block,capture,t:none,t:lowercase,msg:'m %{MATCHED_VAR}',\
+    logdata:'%{tx.0}',tag:'t/1',severity:'CRITICAL',setvar:'tx.a_%{tx.c}=+%{tx.b}',chain"
+    SecRule XML:/* "!@streq %{tx.a}" "t:urlDecodeUni"

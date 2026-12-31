@@ -15,7 +15,8 @@
 # WAF_CC=clang builds nginx and the module with that compiler, in directories of their own.
 # cross-engine compiles the engine for Windows and FreeBSD (install-tools.sh cross).
 # The fuzz stages need the pinned nightly. fuzz runs each target for FUZZ_SECONDS (60);
-# FUZZ_TIMEOUT (10) is the limit in seconds for one input.
+# FUZZ_TIMEOUT (10) is the limit in seconds for one input. A target's output stays in
+# .build/fuzz-logs/, because it has the failing input; FUZZ_SHOW_OUTPUT=1 prints it.
 # nginx-werror, clippy, build and load need the nginx stage first, symbols and load the build.
 # lint is lint-shellcheck, -yamllint, -actionlint, -zizmor, -workflows, -gitleaks and
 # -codespell, which can be named too. clippy-engine needs no nginx.
@@ -204,6 +205,32 @@ fuzz_build() {
     FUZZ_LIMITS=(-timeout="${FUZZ_TIMEOUT:-10}" -rss_limit_mb=2048 -malloc_limit_mb=512)
 }
 
+# fuzz_run <target> <command>... keeps a failing input out of the log, which is public in
+# CI: libFuzzer and a panic message print it. After a failure, only fixed words are shown.
+fuzz_run() {
+    local name="$1" log status=0 kind=crash
+    shift
+    if [ "${FUZZ_SHOW_OUTPUT:-}" = 1 ]; then
+        "$@"
+        return
+    fi
+    log="$ROOT/.build/fuzz-logs/$name.log"
+    mkdir -p "$ROOT/.build/fuzz-logs"
+    "$@" >"$log" 2>&1 || status=$?
+    if [ "$status" -eq 0 ]; then
+        grep -aE '^(#[0-9]+[[:space:]]+DONE |stat::[a-z_]+: +[0-9]+$)' "$log" || true
+        return 0
+    fi
+    if grep -aq 'ERROR: libFuzzer: timeout after' "$log"; then
+        kind=timeout
+    elif grep -aqE 'ERROR: libFuzzer: (out-of-memory|[a-z]*alloc)' "$log"; then
+        kind="out of memory"
+    fi
+    echo "error: fuzz target $name failed: $kind (status $status)" >&2
+    echo "The output is in .build/fuzz-logs/$name.log; it is not printed, it has the input." >&2
+    return 1
+}
+
 # Every input of the corpus and of the past failures, each once.
 stage_fuzz_replay() {
     local targets name inputs
@@ -215,7 +242,7 @@ stage_fuzz_replay() {
         find "fuzz/corpus/$name" "fuzz/regressions/$name" -type f -print0 >"$inputs"
         echo "-- $name: $(tr -cd '\0' <"$inputs" | wc -c) inputs"
         # xargs: any number of files fits.
-        xargs -0 "$FUZZ_BIN/$name" "${FUZZ_LIMITS[@]}" \
+        fuzz_run "$name" xargs -0 "$FUZZ_BIN/$name" "${FUZZ_LIMITS[@]}" \
             -artifact_prefix="$ROOT/.build/crashes/$name-" <"$inputs"
         rm "$inputs"
     done
@@ -229,7 +256,7 @@ stage_fuzz() {
     for name in $targets; do
         mkdir -p ".build/corpus/$name"
         echo "-- $name"
-        "$FUZZ_BIN/$name" "${FUZZ_LIMITS[@]}" -max_total_time="${FUZZ_SECONDS:-60}" \
+        fuzz_run "$name" "$FUZZ_BIN/$name" "${FUZZ_LIMITS[@]}" -max_total_time="${FUZZ_SECONDS:-60}" \
             -print_final_stats=1 -artifact_prefix="$ROOT/.build/crashes/$name-" \
             ".build/corpus/$name" "fuzz/corpus/$name" "fuzz/regressions/$name"
     done

@@ -11,6 +11,9 @@ publish.workspace = true
 
 # No nginx dependency here, ever: `ci/run.sh engine-deps` checks it.
 [dependencies]
+# Load-time maps. `runtime-rng` keys them at random in every process.
+ahash = { version = "0.8.17", default-features = false, features = ["std", "runtime-rng"] }
+hashbrown = { version = "0.17", default-features = false, features = ["inline-more"] }
 memchr = "2.8"
 sha1 = "0.11"
 

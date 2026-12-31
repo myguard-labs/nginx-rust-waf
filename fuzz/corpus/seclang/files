@@ -1,0 +1,10 @@
+Include more.conf
+SecRuleUpdateTargetById 1 "!ARGS:q"
+SecRuleUpdateTargetByTag t/1 ARGS_NAMES
+SecRuleRemoveByMsg "m"
+SecRuleRemoveById 100 "200-300"
+SecRule REQUEST_URI "@pmFromFile words.data" "id:1,phase:1,deny,msg:'m',tag:'t/1'"
+Include sub/*.conf
+alpha
+beta
+SecRuleRemoveByTag t/1

@@ -1,0 +1,6 @@
+SecAction "id:2,phase:1,pass,nolog,setvar:tx.a=1,setvar:!tx.b,\
+    ctl:ruleRemoveById=1 3-9,ctl:ruleRemoveTargetByTag=t/1;ARGS:x,\
+    ctl:requestBodyProcessor=JSON,skipAfter:END"
+SecMarker END
+SecComponentSignature "a/1"
+SecRuleEngine On
