@@ -66,7 +66,10 @@ on today's practical.
 
 - **Build and test** checks the engine dependency boundary and its negative
   control, runs the engine test command and Clippy, builds the pinned nginx and
-  release module, then checks the exports and loader behaviour.
+  release module, then checks the exports and loader behaviour, with the default
+  compiler and again with Clang (`WAF_CC=clang`). A planted warning must stop
+  each nginx build. It also compiles the engine alone for Windows GNU and
+  FreeBSD. That is a compile check: nothing runs on those systems.
 - **Linters** check Rust formatting, shell scripts, YAML, workflows and spelling,
   scan for secrets, and run a self-test with planted faults.
 - **Fuzz replay** builds the fuzz targets with a pinned nightly Rust and runs
@@ -81,8 +84,8 @@ on today's practical.
 
 The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and manual
 dispatch. The `gate` job requires success from all five jobs. Run `ci/run.sh`
-with no arguments for the local stages after installing `build lint deny fuzz`
-with `ci/install-tools.sh`. GitHub runs CodeQL separately from those local stages.
+with no arguments for the local stages after installing
+`build lint deny fuzz cross` with `ci/install-tools.sh`. GitHub runs CodeQL separately from those local stages.
 
 The [CI Deep workflow](../.github/workflows/ci-deep.yml) runs monthly and by
 hand. It fuzzes longer, runs the engine tests on 32-bit, publishes a coverage

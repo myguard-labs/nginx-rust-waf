@@ -5,11 +5,12 @@
 # Installs what a bare runner may lack. Third-party actions are not allowed in this
 # organisation, so downloads are pinned in .github/versions.env.
 #
-#   ci/install-tools.sh <build|rust|lint|deny|fuzz|i686|coverage>...
+#   ci/install-tools.sh <build|rust|lint|deny|fuzz|i686|cross|coverage>...
 #
 # build: what nginx and the module need from Debian, and the pinned Rust.
 # rust: the pinned Rust only. lint: the pinned Rust and the linters. deny: cargo-deny.
 # fuzz: the pinned Rust and nightly. i686: the 32-bit target. coverage: cargo-llvm-cov.
+# cross: the Rust targets of the cross-engine stage.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -135,6 +136,11 @@ install_i686() {
     rustup target add i686-unknown-linux-gnu
 }
 
+install_cross() {
+    install_rust
+    rustup target add x86_64-pc-windows-gnu x86_64-unknown-freebsd
+}
+
 install_coverage() {
     command -v cc >/dev/null || apt_install build-essential
     local name="cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz"
@@ -147,7 +153,7 @@ install_coverage() {
     rustup component add llvm-tools-preview
 }
 
-[ "$#" -gt 0 ] || { echo "usage: $0 <build|rust|lint|deny|fuzz|i686|coverage>..." >&2; exit 2; }
+[ "$#" -gt 0 ] || { echo "usage: $0 <build|rust|lint|deny|fuzz|i686|cross|coverage>..." >&2; exit 2; }
 for part in "$@"; do
     declare -F "install_$part" >/dev/null || { echo "error: cannot install $part" >&2; exit 2; }
     "install_$part"

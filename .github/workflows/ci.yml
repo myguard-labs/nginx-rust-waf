@@ -25,8 +25,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ci/install-tools.sh build
-      - run: ci/run.sh engine-deps unit bench-build nginx clippy build symbols load
+      - run: ci/install-tools.sh build cross
+      - run: ci/run.sh engine-deps unit bench-build cross-engine nginx nginx-werror clippy build symbols load
+      - name: The same nginx build and load test with Clang
+        run: ci/run.sh nginx nginx-werror build symbols load
+        env:
+          WAF_CC: clang
 
   lint:
     name: Lint / Linters

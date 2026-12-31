@@ -35,7 +35,7 @@ binary signature.
 ## Run the checks
 
 ```sh
-ci/install-tools.sh lint deny fuzz
+ci/install-tools.sh lint deny fuzz cross
 ci/run.sh
 ```
 
