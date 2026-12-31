@@ -7,7 +7,8 @@
 # memory of the worker. An ordinary request, an attack and a request with a body must leave
 # them as they were, many requests must not make them grow, and reloads neither. A body that
 # is aborted or too large must free its connection, and a failed allocation must let the
-# request pass. Valgrind looks for leaks on the Rust heap. Planted leaks and faults in a copy
+# request pass. Valgrind looks for leaks on the Rust heap and for memory errors, in an nginx
+# whose pool allocations are each one of their own. Planted leaks and faults in a copy
 # of the module show that the test can fail.
 #
 #   ci/module-leak-test.sh <nginx> <module.so> <directory of the CRS>
@@ -129,10 +130,7 @@ same() {
     done
 }
 
-# A body that stays in the buffer, and one that goes to a temporary file.
-printf 'a=%s' "$(head -c 100 /dev/zero | tr '\0' x)" >"$WORK/small"
-printf 'a=%s' "$(head -c 32768 /dev/zero | tr '\0' x)" >"$WORK/large"
-ATTACK='/?q=%3Cscript%3Ealert(1)%3C/script%3E'
+request_parts
 
 # many <count> <path> <curl option>...: every one must be answered with 200.
 many() {
@@ -196,8 +194,6 @@ active() {
 }
 
 # Bodies that never get whole, and one that nginx refuses when a part of it is here.
-FORM='POST /post HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\n'
-CHUNKED="${FORM}Transfer-Encoding: chunked\r\n\r\n"
 printf 'a=%s' "$(head -c 32768 /dev/zero | tr '\0' x)" >"$WORK/part"
 # One chunk of 70000 bytes, over client_max_body_size.
 printf '11170\r\na=%s' "$(head -c 69998 /dev/zero | tr '\0' x)" >"$WORK/over"
@@ -424,69 +420,15 @@ fi
 # what only they point at would count as lost.
 STAY_LOADED='-C link-arg=-Wl,-z,nodelete'
 SUPPRESSIONS="$(dirname "$PROBER")/valgrind.supp"
-# leak_check <module.so>: a short mix of requests under Valgrind. The status is that of
-# Valgrind: 99 when it has found a leak or an error; its report is $WORK/valgrind.log.
+# leak_check <module.so> [nginx]: a short mix of requests under Valgrind. The status is that of
+# Valgrind: 99 when it has found a leak or an error; its report is $WORK/valgrind.log. Without
+# a second argument it runs $PALLOC, an nginx where each allocation from a pool is one of its
+# own, so that Valgrind sees an access past its end.
 leak_check() {
-    local pid tries status=0 i
-    cat >"$WORK/vg.conf" <<CONF
-load_module $1;
-daemon off;
-master_process off;
-pid $WORK/nginx.pid;
-error_log $WORK/error.log info;
-events {}
-http {
-    access_log off;
-    $TEMP_PATHS
-    client_body_buffer_size 4k;
-    client_max_body_size 64k;
-    waf_rules_file $RULES;
-    server { listen unix:$WORK/up.sock; location / { return 200 'served\n'; } }
-    server {
-        listen unix:$WORK/http.sock;
-        waf on;
-        location / { proxy_pass http://unix:$WORK/up.sock; }
-    }
-}
-CONF
-    : >"$WORK/error.log"
-    rm -f "$WORK/valgrind.log" "$WORK/http.sock" "$WORK/up.sock"
-    valgrind --tool=memcheck --leak-check=full --show-leak-kinds=definite,indirect \
+    rm -f "$WORK/valgrind.log"
+    single_run "$1" valgrind --tool=memcheck --leak-check=full --show-leak-kinds=definite,indirect \
         --errors-for-leak-kinds=definite,indirect --error-exitcode=99 --keep-debuginfo=yes \
-        --suppressions="$SUPPRESSIONS" --log-file="$WORK/valgrind.log" \
-        "$NGINX" -p "$WORK" -e "$WORK/error.log" -c "$WORK/vg.conf" 2>"$WORK/start.log" 9>&- &
-    pid=$!
-    for ((tries = 0; ; tries++)); do
-        [ ! -S "$WORK/http.sock" ] || [ ! -s "$WORK/nginx.pid" ] || break
-        if [ "$tries" -ge 600 ] || ! kill -0 "$pid" 2>/dev/null; then
-            fail "nginx did not start under Valgrind: $(tail -n5 "$WORK/start.log")"
-        fi
-        sleep 0.2
-    done
-    local post=(curl -sS --fail --max-time 60 -o /dev/null --unix-socket "$WORK/http.sock")
-    for i in 1 2 3; do
-        "${post[@]}" 'http://localhost/?q=hello' ||
-            fail "a request under Valgrind failed"
-        "${post[@]}" "http://localhost$ATTACK" ||
-            fail "a request under Valgrind failed"
-        "${post[@]}" --data-binary "@$WORK/small" http://localhost/ ||
-            fail "a request under Valgrind failed"
-        "${post[@]}" -H 'Expect:' --data-binary "@$WORK/large" http://localhost/ ||
-            fail "a request under Valgrind failed"
-        "${post[@]}" -H 'Content-Type: application/json' --data-binary '{"a":"<script>"}' http://localhost/ ||
-            fail "a request under Valgrind failed"
-        "${post[@]}" -F a=hello -F "f=@$WORK/small" http://localhost/ ||
-            fail "a request under Valgrind failed"
-    done
-    for i in "${FORM}Content-Length: 100\r\n\r\n" "${CHUNKED}zz\r\n"; do
-        timeout 60 python3 -I "$ROOT/ci/tools/live-client.py" raw "$WORK/http.sock" --leave "$i" ||
-            fail "a request under Valgrind failed"
-    done
-    kill -QUIT "$pid"
-    # A guard over this is the limit of the whole test.
-    wait "$pid" || status=$?
-    rm -f "$WORK/nginx.pid"
-    return "$status"
+        --suppressions="$SUPPRESSIONS" --log-file="$WORK/valgrind.log" "${2:-$PALLOC}"
 }
 
 echo "-- Valgrind"
@@ -495,6 +437,10 @@ RUSTFLAGS="$STAY_LOADED" CARGO_TARGET_DIR="$STAYING" cargo build \
     --manifest-path "$ROOT/Cargo.toml" --locked --release --package waf-module \
     >"$BUILD/valgrind-build.log" 2>&1 ||
     fail "the module did not build: $(tail -n30 "$BUILD/valgrind-build.log")"
+PALLOC_DIR="$BUILD/nginx-palloc-$NGINX_MAINLINE"
+build_nginx "$PALLOC_DIR" --with-compat ${WAF_CC:+"--with-cc=$WAF_CC"} \
+    --with-cc-opt=-DNGX_DEBUG_PALLOC=1
+PALLOC="$PALLOC_DIR/objs/nginx"
 printf 'Include %s/crs-setup.conf.example\nInclude %s/rules/*.conf\n' "$CRS" "$CRS" >"$RULES"
 status=0
 leak_check "$STAYING/release/libngx_http_waf_module.so" || status=$?
@@ -539,6 +485,24 @@ if [ "$status" -ne 99 ] || ! awk '{ sub(/^==[0-9]+== ?/, "") }
     fail "a planted Rust heap leak: status $status: $(tail -n40 "$WORK/valgrind.log")"
 fi
 echo "ok: a planted Rust heap leak fails under Valgrind"
+
+# One byte past an allocation of 7 bytes from the pool of a request. In the pool of the normal
+# nginx it is memory like any other.
+RUSTFLAGS="$STAY_LOADED" build_control \
+    'unsafe { nginx_sys::ngx_pnalloc((*r).pool, 7).cast::<u8>().add(7).write_volatile(1) };'
+status=0
+leak_check "$CONTROL_SO" "$NGINX" || status=$?
+[ "$status" -eq 0 ] || fail "the pool overflow under the normal nginx: status $status: $(tail -n40 "$WORK/valgrind.log")"
+status=0
+leak_check "$CONTROL_SO" || status=$?
+if [ "$status" -ne 99 ] || ! awk '{ sub(/^==[0-9]+== ?/, "") }
+    /^Invalid write of size 1/ { bad = 1 }
+    NF == 0 { bad = 0 }
+    bad && /waf_module/ { found = 1 }
+    END { exit !found }' "$WORK/valgrind.log"; then
+    fail "a planted pool overflow: status $status: $(tail -n40 "$WORK/valgrind.log")"
+fi
+echo "ok: a planted pool overflow fails under Valgrind, and passes in the pools of the normal nginx"
 
 # red <what> <text> <command>...: the check must fail, and say this.
 red() {

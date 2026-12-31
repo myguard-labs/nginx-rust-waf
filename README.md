@@ -64,8 +64,8 @@ ci/run.sh
 
 This assumes you installed the build prerequisites in the lab above. CI runs on
 pull requests and can also be started by hand. Its `gate` requires the build and
-test, lint, fuzz replay, CRS regression, dependency, and CodeQL jobs to
-succeed. The CI badge tracks pull request runs. The CodeQL badge tracks `master`.
+test, AddressSanitizer, lint, fuzz replay, CRS regression, dependency, and CodeQL
+jobs to succeed. The CI badge tracks pull request runs. The CodeQL badge tracks `master`.
 
 To enable the repository's pre-commit hook for staged changes.
 

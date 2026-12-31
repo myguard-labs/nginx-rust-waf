@@ -8,8 +8,8 @@
 #   ci/run.sh <stage>...   only these, in this order
 #
 # Stages: fmt, lint, selftest, deny, engine-deps, unit, bench-build, fuzz-replay,
-# selftest-fuzz, cross-engine, nginx, nginx-werror, clippy, build, symbols, load,
-# module-test, module-leak-test, live-test. Not run without their name: fuzz, unit-i686, coverage,
+# selftest-fuzz, cross-engine, nginx, nginx-werror, analyze, clippy, build, symbols, load,
+# module-test, module-leak-test, live-test. Not run without their name: module-asan-test, fuzz, unit-i686, coverage,
 # regression, nginx-pin.
 # regression runs the CRS regression cases against libmodsecurity and against our engine
 # (ci/regression).
@@ -17,10 +17,13 @@
 # CRS and set WAF_CRS_DIR to it.
 # WAF_CC=clang builds nginx and the module with that compiler, in directories of their own.
 # cross-engine compiles the engine for Windows and FreeBSD (install-tools.sh cross).
+# module-asan-test needs the nginx stage for its source, clang and the pinned nightly
+# (install-tools.sh build asan).
 # The fuzz stages need the pinned nightly. fuzz runs each target for FUZZ_SECONDS (60);
 # FUZZ_TIMEOUT (10) is the limit in seconds for one input. A target's output stays in
 # .build/fuzz-logs/, because it has the failing input; FUZZ_SHOW_OUTPUT=1 prints it.
-# nginx-werror, clippy, build, load, module-test, module-leak-test and live-test need the
+# analyze runs the static analyser of gcc over the C of the module.
+# nginx-werror, analyze, clippy, build, load, module-test, module-leak-test and live-test need the
 # nginx stage first; symbols, load, module-test, module-leak-test and live-test the build.
 # live-test needs python3 and a curl with HTTP/2. module-leak-test fetches
 # nginx-module-testkit.
@@ -329,6 +332,42 @@ stage_nginx_werror() {
     )
 }
 
+# analyze_c <file>: gcc -fanalyzer with the include paths of our nginx.
+analyze_c() {
+    local includes
+    # shellcheck disable=SC2016  # ALL_INCS is a variable of make
+    includes="$(make -s -C "$NGINX_DIR" -f objs/Makefile --eval 'waf-includes: ; @echo $(ALL_INCS)' \
+        waf-includes)" || return 2
+    # The file is compiled, because -fsyntax-only does not run the analyser. The paths of
+    # nginx are relative to its directory.
+    # shellcheck disable=SC2086  # one word per option
+    (cd "$NGINX_DIR" &&
+        gcc -fanalyzer -Werror -Wall -Wextra -Wno-unused-parameter $includes -c -o /dev/null "$1")
+}
+
+# The static analyser over the C of the module, and a copy with planted faults.
+stage_analyze() {
+    analyze_c "$ROOT/crates/module/src/request.c"
+    (
+        tree="$(mktemp -d)"
+        trap 'rm -rf "${tree:?}"' EXIT
+        cp "$ROOT/crates/module/src/request.c" "$tree/request.c"
+        cat >>"$tree/request.c" <<'PLANTED'
+ngx_uint_t waf_planted_null(void);
+void waf_planted_leak(void);
+ngx_uint_t waf_planted_null(void) { const ngx_uint_t *p = NULL; return *p; }
+void waf_planted_leak(void) { char *p = malloc(8); if (p != NULL) { p[0] = 1; } }
+PLANTED
+        if analyze_c "$tree/request.c" >"$tree/analyze.log" 2>&1; then
+            echo "error: the analyser passed planted faults" >&2
+            exit 1
+        fi
+        for finding in analyzer-null-dereference analyzer-malloc-leak; do
+            grep -m1 -F -- "-Werror=$finding" "$tree/analyze.log" || { cat "$tree/analyze.log" >&2; exit 1; }
+        done
+    )
+}
+
 # The engine alone, compile only, for systems where CI does not run it.
 cross_check() {
     cargo check --locked --package "$ENGINE" --target "$1"
@@ -395,6 +434,12 @@ stage_module_leak_test() {
     ./ci/module-leak-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR"
 }
 
+# nginx and the module with AddressSanitizer, built by the script itself.
+stage_module_asan_test() {
+    use_crs
+    ./ci/module-asan-test.sh "$WAF_CRS_DIR"
+}
+
 # Requests over HTTP/1.1 and HTTP/2: the answer and the rule ids in the log.
 stage_live_test() {
     use_crs
@@ -402,7 +447,7 @@ stage_live_test() {
 }
 
 if [ "$#" -eq 0 ]; then
-    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz cross-engine nginx nginx-werror clippy build symbols load module-test module-leak-test live-test
+    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz cross-engine nginx nginx-werror analyze clippy build symbols load module-test module-leak-test live-test
 fi
 for stage in "$@"; do
     declare -F "stage_${stage//-/_}" >/dev/null || { echo "error: no stage $stage" >&2; exit 2; }

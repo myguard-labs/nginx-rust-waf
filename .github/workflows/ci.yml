@@ -16,23 +16,54 @@ permissions:
   contents: read
 
 jobs:
-  build-test:
-    name: Build&Test / Build and test (mainline)
+  engine:
+    name: Build&Test / Engine
     # Only GitHub's runners: this is a public repository. ci/run.sh lint checks it.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The stages that need no nginx.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ci/install-tools.sh build cross
-      - run: >-
-          ci/run.sh engine-deps unit bench-build cross-engine
-          nginx nginx-werror clippy build symbols load module-test module-leak-test live-test
-      - name: The same nginx build and load test with Clang
+      - run: ci/install-tools.sh cross
+      - run: ci/run.sh engine-deps unit bench-build cross-engine
+
+  module:
+    name: Build&Test / Module (mainline, ${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    # nginx, the module and the Valgrind runs of the leak test.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh build
+      - if: matrix.compiler == 'gcc'
+        run: >-
+          ci/run.sh nginx nginx-werror analyze clippy build symbols load module-test
+          module-leak-test live-test
+      - name: The nginx build and load test with Clang
+        if: matrix.compiler == 'clang'
         run: ci/run.sh nginx nginx-werror build symbols load module-test module-leak-test live-test
         env:
           WAF_CC: clang
+
+  asan:
+    name: Build&Test / AddressSanitizer
+    runs-on: ubuntu-latest
+    # nginx, the module and a copy of it with a fault, each built with the sanitizer.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh asan
+      - run: ci/run.sh nginx module-asan-test
 
   lint:
     name: Lint / Linters
@@ -90,7 +121,7 @@ jobs:
   # The one check to require: red when another job failed or did not run.
   gate:
     name: gate
-    needs: [build-test, lint, fuzz, regression, security-scanners, codeql]
+    needs: [engine, module, asan, lint, fuzz, regression, security-scanners, codeql]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
