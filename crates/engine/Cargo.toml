@@ -11,6 +11,12 @@ publish.workspace = true
 
 # No nginx dependency here, ever: `ci/run.sh engine-deps` checks it.
 [dependencies]
+memchr = "2.8"
+sha1 = "0.11"
+
+[[bench]]
+name = "transform"
+harness = false
 
 [lints]
 workspace = true

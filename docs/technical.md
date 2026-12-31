@@ -11,7 +11,7 @@ see the handler. Bring a chair. We may be here some time.
 
 | Crate | Present responsibility |
 | --- | --- |
-| [`waf-engine`](../crates/engine/src/lib.rs) | Empty Rust library for the future rule engine. It forbids unsafe code and has no dependencies. |
+| [`waf-engine`](../crates/engine/src/lib.rs) | Rust library for the future rule engine. So far it has only the transformations of the CRS (`t:`). It forbids unsafe code. |
 | [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
 
 `ci/run.sh engine-deps` checks the engine's normal, build, and development
@@ -76,7 +76,7 @@ on today's practical.
   every saved input under time and memory limits. A target is
   `fuzz/src/bin/<name>.rs`, with inputs in `fuzz/corpus/<name>/` and
   `fuzz/regressions/<name>/`. The one target today tests the fuzzing setup
-  itself, because the engine has no code to fuzz yet.
+  itself; the transformations have no target yet.
 - **CRS regression** runs the request-side cases of the pinned rule set against
   libmodsecurity 3.0.19 and compares each result with a committed expectation
   ([`ci/regression`](../ci/regression/README.md)).
