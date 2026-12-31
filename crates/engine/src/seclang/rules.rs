@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use super::pool::{Id, Pool};
 use super::support::{Action, CtlName, Op, Transform, Var};
+use crate::transform::UnicodeMap;
 
 // Kinds of numbers. They have no values.
 /// Bytes as written.
@@ -56,6 +57,9 @@ pub struct Target {
     pub var: Var,
     /// `&NAME`: the number of values instead of the values.
     pub count: bool,
+    /// The key of `Selector::Key` as written, for a count and for TX: these report the
+    /// name from the rule. Empty for every other target.
+    pub written: Id<Str>,
 }
 
 /// Rules with the same operator, argument and data share one `Operator`.
@@ -95,7 +99,8 @@ pub enum Effect {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TxName {
-    Fixed(Id<Key>),
+    /// The number of the name and the name as written.
+    Fixed(Id<Key>, Id<Str>),
     /// Has macros; the result compares without case.
     Dynamic(Id<Text>),
 }
@@ -126,6 +131,9 @@ pub enum Ctl {
         target: Target,
     },
     BodyProcessor(BodyProcessor),
+    /// `ruleEngine`: false for `Off`, after which no later phase runs. `On` and
+    /// `DetectionOnly` are true.
+    RuleEngine(bool),
     /// An option that only the table of the caller allows.
     Other {
         name: CtlName,
@@ -228,6 +236,8 @@ pub struct RuleSet {
     pub indexes: Pool<IndexList, u32>,
     /// `SecComponentSignature`
     pub signatures: Box<[Id<Str>]>,
+    /// `SecUnicodeMapFile`, for all rules.
+    pub unicode_map: Option<Box<UnicodeMap>>,
 }
 
 impl RuleSet {
@@ -277,6 +287,10 @@ impl RuleSet {
             + size_of_val(&*self.files)
             + size_of_val(&*self.signatures)
             + data
+            + self
+                .unicode_map
+                .as_ref()
+                .map_or(0, |_| UnicodeMap::HEAP_SIZE)
             + files
             + self.strings.heap_size()
             + self.keys.heap_size()

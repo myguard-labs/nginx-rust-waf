@@ -31,6 +31,8 @@ pub(super) struct State {
     pub tx: Tx,
     pub report: Report,
     pub choice: Choice,
+    /// `ctl:ruleEngine=Off`. As in 3.0.19 the rules of the phase that set it run on.
+    pub off: bool,
     /// One bit per rule. Empty as long as none is removed.
     removed_rules: Vec<u64>,
     removed_targets: Vec<(Id<IndexList>, Target)>,
@@ -58,6 +60,7 @@ impl State {
             tx,
             report: Report::default(),
             choice,
+            off: false,
             removed_rules: Vec::new(),
             removed_targets: Vec::new(),
             work_left: Cell::new(limits.work),
@@ -296,7 +299,7 @@ impl<'r> Run<'r> {
         let length = 20 - rest.len();
         let (name, key) = match target.selector {
             Selector::All => (&b""[..], NameKey::All),
-            Selector::Key(key) => (self.rules.keys.get(key), NameKey::Text),
+            Selector::Key(_) => (self.rules.strings.get(target.written), NameKey::Text),
             Selector::Regex(text) => (self.rules.strings.get(text), NameKey::Text),
         };
         let item = Item {
@@ -353,7 +356,7 @@ impl<'r> Run<'r> {
         // The actions of one value can change the others, but only for the next target.
         let mut copy = mem::take(&mut self.state.copy);
         copy.clear();
-        self.copy(var, selector, &mut copy);
+        self.copy(target, &mut copy);
         for index in 0..copy.len() {
             let Some((name, value)) = copy.get(index) else {
                 break;
@@ -366,7 +369,8 @@ impl<'r> Run<'r> {
     }
 
     /// Copies the values that are selected, as far as the work limit allows.
-    fn copy(&self, var: Var, selector: Selector, copy: &mut Pairs) {
+    fn copy(&self, target: &Target, copy: &mut Pairs) {
+        let (var, selector) = (target.var, target.selector);
         let state = &*self.state;
         let mut first = true;
         let mut push = |name: &[u8], value: &[u8]| {
@@ -383,8 +387,8 @@ impl<'r> Run<'r> {
         };
         if var == Var::Tx {
             let vars = self.variables();
-            if let Selector::Key(key) = selector {
-                let name = self.rules.keys.get(key);
+            if let Selector::Key(_) = selector {
+                let name = self.rules.strings.get(target.written);
                 if let Some(value) = state.tx.get(name, &vars) {
                     push(name, value);
                 }
@@ -455,7 +459,7 @@ impl<'r> Run<'r> {
                 whole = false;
                 break;
             }
-            if step.apply_into(value, &mut next) {
+            if step.apply_mapped(value, &mut next, self.rules.unicode_map.as_deref()) {
                 mem::swap(&mut current, &mut next);
                 changed = true;
                 if link.multi_match {
@@ -579,7 +583,7 @@ impl<'r> Run<'r> {
         for &(name, value) in &self.program.effects(self.at).setvars {
             let name_text = match name {
                 TxName::Dynamic(text) => Some(text),
-                TxName::Fixed(_) => None,
+                TxName::Fixed(..) => None,
             };
             let value_text = match value {
                 Assign::Set(text)
@@ -617,6 +621,7 @@ impl<'r> Run<'r> {
                 }
             }
             Ctl::BodyProcessor(processor) => state.choice.set(processor),
+            Ctl::RuleEngine(run) => state.off = !run,
             Ctl::Other { .. } => {}
         }
     }

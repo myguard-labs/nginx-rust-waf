@@ -1011,6 +1011,33 @@ fn a_ctl_takes_the_body_processors_that_libmodsecurity_has() {
     }
 }
 
+#[test]
+fn a_ctl_of_the_engine_takes_the_values_that_libmodsecurity_has() {
+    let rule = |action: &str| format!("SecRule ARGS \"a\" \"id:1,phase:1,pass,ctl:{action}\"\n");
+    for action in [
+        "ruleEngine=On",
+        "RuleEngine=off",
+        "ruleEngine=DETECTIONONLY",
+        "forceRequestBodyVariable=On",
+        "forceRequestBodyVariable=oFF",
+    ] {
+        assert_eq!(loaded(&rule(action)).report.skips, [], "{action}");
+    }
+    // 3.0.19 loads no rule set with these.
+    for action in [
+        "ruleEngine=",
+        "ruleEngine=Foo",
+        "ruleEngine=Offx",
+        "forceRequestBodyVariable=",
+        "forceRequestBodyVariable=DetectionOnly",
+    ] {
+        let text = rule(action);
+        let error = run(text.as_bytes(), &MemoryLoader::new()).err();
+        let error = error.unwrap_or_else(|| panic!("{action} was accepted"));
+        assert!(error.to_string().contains("needs On"), "{action}: {error}");
+    }
+}
+
 /// An update reads its list to the end, also after a variable that is not supported.
 #[test]
 fn an_update_reads_its_whole_list() {

@@ -25,13 +25,14 @@ FORM = ("Content-Type", "application/x-www-form-urlencoded")
 CASES = []
 
 
-def case(name, rules, uri="/", headers=(), body=None, read=(), ctype=FORM[1]):
+def case(name, rules, uri="/", headers=(), body=None, read=(), ctype=FORM[1], data=()):
     """One case: the rules, a request and the TX variables to read. A body gets a
-    Content-Type of ctype, none when that is None."""
+    Content-Type of ctype, none when that is None. data holds (name, line) pairs:
+    the lines of the files that the rules name."""
     method = "GET" if body is None else "POST"
     if body is not None and ctype is not None:
         headers = [("Content-Type", ctype), *headers]
-    CASES.append((name, rules, method, uri, list(headers), body or "", list(read)))
+    CASES.append((name, rules, method, uri, list(headers), body or "", list(read), list(data)))
 
 
 def acts(number, phase, extra):
@@ -597,6 +598,17 @@ def matched_names():
         case(f"name of a TX key with capitals, {what}",
              [action(1, "setvar:tx.MyKey=Val"), rule(2, target, "@streq Val", both)],
              read=["n", "v"])
+    seen = "setvar:'tx.n=%{MATCHED_VAR_NAME}',setvar:'tx.v=%{MATCHED_VAR}'"
+    for what, sets in [
+            ("set twice", ["tx.MyKey=1", "tx.mYkEY=2"]),
+            ("added to", ["tx.MyKey=1", "tx.MYKEY=+1"]),
+            ("removed and set again", ["tx.MyKey=1", "!tx.mykey", "tx.MYkey=2"]),
+            ("removed and added again", ["tx.MyKey=1", "!tx.mykey", "tx.MYkey=+2"]),
+            ("set by a macro, then as written", ["tx.%{REQUEST_HEADERS.x-ab}=1", "tx.ABC=2"])]:
+        case(f"two spellings of a TX name, {what}",
+             [*[action(i, f"setvar:{s}") for i, s in enumerate(sets, 1)],
+              rule(8, "TX:/^[ma][yb]/", "@rx .", seen)],
+             headers=[("x-ab", "aBc")], read=["n", "v"])
 
 
 def xml_bodies():
@@ -640,9 +652,144 @@ def xml_bodies():
         one(name, body, state, read)
 
 
+def unicode_maps():
+    """SecUnicodeMapFile and t:urlDecodeUni. Every case has one rule per expectation;
+    the ids tell which values were as written."""
+    pages = [
+        "99 (before)", "0041:5a 1250:41 0043:5a",
+        "20127 (US-ASCII)", "00a0:20 00ab:3c 2019:27 2018:27 ff07:27",
+        "ff21:42 0041:61 00A1:4A", "00a2:41 00a2:42 3002:2c",
+        "", "1251  (ANSI - Cyrillic)", "2019:41",
+        "20127 (again)", "2019:42",
+    ]
+    data = [("map.txt", line) for line in pages]
+    values = [("mapped", "%u2019", "'"), ("upper U", "%U2018", "'"),
+              ("upper hex", "%u00AB", "<"), ("mapped full width", "%uff07", "'"),
+              ("mapped over full width", "%uff21", "B"), ("mapped ASCII", "%u0041", "a"),
+              ("upper hex in the map", "%u00a1", "J"), ("last entry wins", "%u00a2", "B"),
+              ("preset", "%uff61", "."), ("preset replaced", "%u3002", ","),
+              ("no entry", "%u0142", "B"), ("no entry, full width", "%uff5a", "z"),
+              ("plain percent", "%2541", "%41"), ("percent in a value", "%u20zz", "%u20zz"),
+              ("short", "%u00", "%u00"), ("plus", "a+%u00a0b", "a  b")]
+    def load(page):
+        return f"SecUnicodeMapFile map.txt {page}"
+    def decoded(number, expected):
+        return rule(number, "ARGS:a", f"@streq {expected}", "t:none,t:urlDecodeUni")
+    for name, value, expected in values:
+        # The argument is encoded once more: the parser of the query takes that off.
+        uri = "/?a=" + value.replace("%", "%25").replace("+", "%2B")
+        case(f"unicode map, {name}", [load(20127), decoded(1, expected)], uri=uri, data=data)
+    euro = "/?a=%25u2019"
+    case("no unicode map, low byte", [rule(1, "ARGS:a", "@rx ^\\x19$", "t:none,t:urlDecodeUni")],
+         uri=euro)
+    case("unicode map, rule before the directive",
+         [decoded(1, "'"), load(20127)], uri=euro, data=data)
+    case("unicode map, the last directive wins",
+         [load(20127), load(1251), decoded(1, "A"), decoded(2, "'")], uri=euro, data=data)
+    case("unicode map, a page starts at a code with its number",
+         [load(1250), decoded(1, "Z")], uri="/?a=%25u0043", data=data)
+    case("unicode map, nothing before that code is read",
+         [load(1250), decoded(1, "Z")], uri="/?a=%25u0041", data=data)
+    case("unicode map, other transformations do not read it",
+         [load(20127), rule(1, "ARGS:a", "@streq '", "t:none,t:jsDecode")],
+         uri="/?a=%5Cu2019", data=data)
+
+
+def engine_switch():
+    """ctl:ruleEngine. Logging (and so every probe) is off too once the engine is
+    off, so these cases compare the reported ids only."""
+    hit = "@streq GET"
+
+    def switch(number, value, phase=1, extra=""):
+        more = f",{extra}" if extra else ""
+        return rule(number, "REQUEST_METHOD", "@unconditionalMatch",
+                    f"ctl:ruleEngine={value}{more}", phase=phase)
+
+    def later(number, phase):
+        return rule(number, "REQUEST_METHOD", "@unconditionalMatch", phase=phase)
+
+    rest = [later(2, 1), action(3, phase=1), later(4, 2), action(5, phase=2)]
+    for value in ["On", "Off", "DetectionOnly", "off", "OFF", "detectiononly"]:
+        case(f"ruleEngine={value} in phase 1", [switch(1, value), *rest])
+    case("ruleEngine=Off in phase 2", [later(1, 1), switch(2, "Off", 2), later(3, 2),
+                                       action(4)])
+    case("ruleEngine=Off from a SecAction",
+         [action(1, "ctl:ruleEngine=Off", phase=1), *rest])
+    case("ruleEngine=Off, then On in phase 1",
+         [switch(1, "Off"), switch(6, "On"), *rest])
+    case("ruleEngine=Off, then DetectionOnly in phase 1",
+         [switch(1, "Off"), switch(6, "DetectionOnly"), *rest])
+    case("ruleEngine=Off in a chain that matches",
+         [rule(1, "REQUEST_METHOD", "@unconditionalMatch", "chain,ctl:ruleEngine=Off",
+               phase=1),
+          link("ARGS:a", "@streq 1"), *rest], uri="/?a=1")
+    case("ruleEngine=Off in the last link of a chain that matches",
+         [rule(1, "REQUEST_METHOD", "@unconditionalMatch", "chain", phase=1),
+          link("ARGS:a", "@streq 1", "ctl:ruleEngine=Off"), *rest], uri="/?a=1")
+    case("ruleEngine=Off in a chain that fails",
+         [rule(1, "REQUEST_METHOD", "@unconditionalMatch", "chain,ctl:ruleEngine=Off",
+               phase=1),
+          link("ARGS:a", "@streq 1"), *rest], uri="/?a=0")
+    case("ruleEngine=Off in a chain, later chain still runs",
+         [switch(1, "Off"),
+          rule(2, "REQUEST_METHOD", hit, "chain", phase=1), link("ARGS:a", "@streq 1"),
+          later(4, 2)], uri="/?a=1")
+    case("ruleEngine=Off by one of several values",
+         [rule(1, "ARGS", "@streq x", "ctl:ruleEngine=Off", phase=1),
+          rule(2, "ARGS", "@streq y", phase=1), later(3, 2)], uri="/?a=x&b=y&c=x")
+    case("ruleEngine=Off in phase 1 and a body",
+         [switch(1, "Off"), rule(2, "ARGS_POST", "@streq 1"),
+          rule(3, "REQBODY_PROCESSOR", "@streq URLENCODED", phase=1), later(4, 2)],
+         body="a=1")
+    case("ruleEngine=Off with a body that no parser takes",
+         [switch(1, "Off"), later(2, 2)], body='{"a":', ctype="application/json")
+    case("ruleEngine=Off with skipAfter",
+         [rule(1, "REQUEST_METHOD", hit, "ctl:ruleEngine=Off,skipAfter:END", phase=1),
+          later(2, 1), "SecMarker END", later(3, 1), later(4, 2)])
+
+
+def forced_body_variable():
+    """ctl:forceRequestBodyVariable: REQUEST_BODY for each body processor, without
+    the option and with it in either value."""
+    text = "text/plain"
+    xml = "<r>x</r>"
+    two = multipart(('name="p"', "v"))
+
+    def switch(value, number=20, phase=1):
+        return rule(number, "REQUEST_METHOD", "@unconditionalMatch",
+                    f"ctl:forceRequestBodyVariable={value}", phase=phase)
+
+    def chooses(kind):
+        return rule(9, "REQUEST_METHOD", "@streq POST",
+                    f"ctl:requestBodyProcessor={kind}", phase=1)
+
+    for processor, body, ctype, more in [
+            ("form", "a=1&b=2", FORM[1], []),
+            ("json", '{"a":"x"}', "application/json", [chooses("JSON")]),
+            ("xml", xml, "text/xml", [chooses("XML")]),
+            ("multipart", two, "multipart/form-data; boundary=B", []),
+            ("no processor", "a=1", text, []),
+            ("no content type", "a=1", None, []),
+            ("empty body", "", text, [])]:
+        for value in [None, "On", "Off"]:
+            option = [] if value is None else [switch(value)]
+            rules, read = facts(body)
+            label = "without the option" if value is None else value
+            case(f"forceRequestBodyVariable {label}, {processor}",
+                 [*more, *option, *rules], body=body, ctype=ctype, read=read)
+    rules, read = facts("a=1")
+    case("forceRequestBodyVariable on in phase 2, no processor",
+         [switch("on", phase=2), *rules], body="a=1", ctype=text, read=read)
+    case("forceRequestBodyVariable in a chain",
+         [rule(1, "REQUEST_METHOD", "@streq POST", "chain,ctl:forceRequestBodyVariable=On",
+               phase=1),
+          link("REQUEST_HEADERS:x-a", "@streq 1"), rule(2, "REQUEST_BODY", "@streq a=1")],
+         body="a=1", ctype=text, headers=[("x-a", "1")])
+
+
 for group in (chains, scores, captures, multi_match, negation, targets, skips,
               matched, tx, removals, counts, reported, bodies, matched_names,
-              xml_bodies):
+              xml_bodies, unicode_maps, engine_switch, forced_body_variable):
     group()
 
 
@@ -657,8 +804,11 @@ def probes(read):
     return rules
 
 
-def run(tool, rules, request):
+def run(tool, rules, request, data=()):
     with tempfile.TemporaryDirectory() as directory:
+        for name, line in data:
+            with open(os.path.join(directory, name), "a", encoding="ascii") as out:
+                out.write(line + "\n")
         conf = os.path.join(directory, "rules.conf")
         with open(conf, "w", encoding="ascii") as out:
             out.write("".join(r + "\n" for r in BASE + rules))
@@ -669,17 +819,18 @@ def run(tool, rules, request):
     return done.stdout.rstrip("\n")
 
 
-def reference(tool, name, rules, method, uri, headers, body, read):
+def reference(tool, name, rules, method, uri, headers, body, read, data):
     fields = [method, uri, "1.1", body]
     for pair in headers:
         fields += pair
     request = " ".join(f.encode("ascii").hex() or "-" for f in fields)
     for text in rules:
         assert not any(f"tx.{slot}" in text.lower() for slot in SLOTS), name
-    out = run(tool, rules + probes(read), request)
+    out = run(tool, rules + probes(read), request, data)
     ids, values = out.split(" scores=", 1)
     ids = [] if ids == "ids=-" else ids[4:].split(",")
-    lines = [f"case {name}"] + [f"rule {r.strip()}" for r in rules]
+    lines = [f"case {name}"] + [f"data {n} {line}".rstrip() for n, line in data]
+    lines += [f"rule {r.strip()}" for r in rules]
     lines.append(f"request {method} {uri} 1.1")
     lines += [f"header {n} {v}" for n, v in headers]
     if "\r" in body or "\n" in body:

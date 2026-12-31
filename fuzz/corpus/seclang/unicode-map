@@ -1,0 +1,4 @@
+SecUnicodeMapFile words.data 20127
+SecRule ARGS "@streq x" "id:1,phase:1,t:none,t:urlDecodeUni"
+20127 (US-ASCII)
+2019:27 ff07:27

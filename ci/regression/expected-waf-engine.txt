@@ -1,7 +1,7 @@
 # Expected results. Written by ci/regression/run.sh update; the text after
 # two spaces and # explains a line and is kept. max-skips is set by hand.
 max-skips 169
-counts pass=5291 fail=20 skip=169
+counts pass=5309 fail=2 skip=169
 file REQUEST-901-INITIALIZATION/901360.yaml 5
 file REQUEST-901-INITIALIZATION/901370.yaml 17
 file REQUEST-901-INITIALIZATION/901600.yaml 5
@@ -339,7 +339,6 @@ file RESPONSE-956-DATA-LEAKAGES-RUBY/956100.yaml 13
 file RESPONSE-956-DATA-LEAKAGES-RUBY/956110.yaml 4
 file RESPONSE-959-BLOCKING-EVALUATION/959100.yaml 3
 file RESPONSE-980-CORRELATION/980170.yaml 3
-fail 901620-2 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
 skip 920100-2 status 400: the web server answers, not the engine
 skip 920100-4 status 405: the web server answers, not the engine
 skip 920100-5 status 400: the web server answers, not the engine
@@ -365,19 +364,6 @@ skip 920430-7 request line without an HTTP/ version: not expressible
 skip 920430-8 status 505: the web server answers, not the engine
 skip 920430-9 status 400: the web server answers, not the engine
 skip 920430-10 request line without an HTTP/ version: not expressible
-fail 920480-7 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-8 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-11 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-14 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-15 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-16 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-17 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-18 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-19 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-22 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-23 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-25 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
-fail 920480-27 missing 920480  # engine gap: rule 920480 is left out whole, ctl:forceRequestBodyVariable is not supported
 skip 920540-4 match_regex on log text: the engine contract returns rule ids only
 skip 921140-1 raw request that is not a plain HTTP/1 request
 skip 922130-1 match_regex on log text: the engine contract returns rule ids only
@@ -394,10 +380,6 @@ skip 932300-10 match_regex on log text: the engine contract returns rule ids onl
 skip 933120-2 match_regex on log text: the engine contract returns rule ids only
 skip 933220-2 no expectation on rule ids
 skip 933220-4 no expectation on rule ids
-fail 941100-8 missing 941100  # engine gap: no SecUnicodeMapFile, %u00AB and %u2039 do not become "<" in urlDecodeUni
-fail 941100-9 missing 941100  # engine gap: no SecUnicodeMapFile, %u00AB and %u2039 do not become "<" in urlDecodeUni
-fail 942100-16 missing 942100  # engine gap: no SecUnicodeMapFile, %u2019 does not become a quote in urlDecodeUni
-fail 942100-17 missing 942100  # engine gap: no SecUnicodeMapFile, %u2019 does not become a quote in urlDecodeUni
 skip 942133-19 match_regex on log text: the engine contract returns rule ids only
 skip 942134-25 match_regex on log text: the engine contract returns rule ids only
 skip 942330-7 no_match_regex on log text: the engine contract returns rule ids only

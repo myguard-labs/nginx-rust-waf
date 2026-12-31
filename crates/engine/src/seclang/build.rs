@@ -24,6 +24,7 @@ use super::target::{
     Piece, Pieces, RawSelector, RawTarget, Sign, Targets, ctl_target, literal_text,
 };
 use super::{Counts, Limits, Report};
+use crate::transform::UnicodeMap;
 
 /// The first thing in a rule that is not supported. The rule is still read to the end,
 /// because broken syntax must be found.
@@ -199,6 +200,8 @@ pub(crate) struct Builder<'f, 'l> {
     operator_index: HashMap<Operator, u32>,
     pub data: Vec<Data>,
     data_index: HashMap<String, u32>,
+    /// The entries of the last `SecUnicodeMapFile`.
+    pub unicode: Option<Vec<(u16, u8)>>,
     /// Lists of numbers: the data files of an operator here, rules and links later.
     pub(crate) indexes: Interner<IndexList, u32>,
 
@@ -246,6 +249,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             operator_index: HashMap::new(),
             data: Vec::new(),
             data_index: HashMap::new(),
+            unicode: None,
             indexes: Interner::new(),
             targets: Vec::new(),
             exclusions: Vec::new(),
@@ -299,6 +303,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             sec_default_action,
             sec_marker,
             sec_component_signature,
+            sec_unicode_map_file,
             sec_rule_remove,
             sec_rule_update_target_by_id,
             sec_rule_update_target_other,
@@ -329,6 +334,10 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
                 let text = self.strings.intern(text);
                 self.signatures.push(text);
                 self.keep_marks();
+            }
+            Directive::UnicodeMapFile(file, page) => {
+                *sec_unicode_map_file += 1;
+                self.unicode_map(place, file, page)?;
             }
             Directive::RemoveById(list) => {
                 *sec_rule_remove += 1;
@@ -693,9 +702,15 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             };
             return problem(Unsupported::Selector, &item);
         }
+        let count = raw.sign == Sign::Count;
+        let written = match raw.selector {
+            RawSelector::Key(key) if count || var == Var::Tx => key,
+            _ => b"",
+        };
         Ok(Target {
             var,
-            count: raw.sign == Sign::Count,
+            count,
+            written: self.strings.intern(written),
             selector: match raw.selector {
                 RawSelector::None => Selector::All,
                 RawSelector::Key(key) => Selector::Key(self.key(key)),
@@ -862,6 +877,29 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             bytes: source.bytes.into(),
         });
         Ok(index)
+    }
+
+    /// Reads the file now, so that a broken one stops the load. A later directive
+    /// replaces the map, as in libmodsecurity.
+    fn unicode_map(&mut self, place: Place, name: &[u8], page: &[u8]) -> Result<(), Error> {
+        let files = self.files;
+        let name = std::str::from_utf8(name)
+            .map_err(|_| files.error(place, "the file name is not valid UTF-8"))?;
+        // 0 would switch the map off in silence.
+        let page = std::str::from_utf8(page)
+            .ok()
+            .filter(|page| page.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|page| page.parse().ok())
+            .filter(|&page: &u32| page != 0)
+            .ok_or_else(|| files.error(place, "the code page is not a number above 0"))?;
+        let broken = |reason| files.error(place, format!("cannot read {name}: {reason}"));
+        let source = self
+            .loader
+            .data(name, files.name(place.file), files.bytes_left())
+            .map_err(broken)?;
+        files.charge(source.bytes.len()).map_err(broken)?;
+        self.unicode = Some(UnicodeMap::entries(&source.bytes, page).map_err(broken)?);
+        Ok(())
     }
 
     // Texts
@@ -1091,7 +1129,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             Ok(text) => {
                 let text = self.literal(text);
                 let name = self.strings.get(text).to_vec();
-                TxName::Fixed(self.key(&name))
+                TxName::Fixed(self.key(&name), text)
             }
             Err(problem) => return Ok(Err(problem)),
         };
@@ -1141,7 +1179,27 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
                 Some(processor) => DraftEffect::Ready(Effect::Ctl(Ctl::BodyProcessor(processor))),
                 None => return Ok(problem(Unsupported::Ctl, text)),
             },
+            CtlName::RuleEngine => {
+                let run = if value.eq_ignore_ascii_case(b"off") {
+                    false
+                } else if value.eq_ignore_ascii_case(b"on")
+                    || value.eq_ignore_ascii_case(b"detectiononly")
+                {
+                    true
+                } else {
+                    return syntax(raw.at, "ctl:ruleEngine needs On, Off or DetectionOnly");
+                };
+                DraftEffect::Ready(Effect::Ctl(Ctl::RuleEngine(run)))
+            }
             name => {
+                // As in 3.0.19, which takes On and Off and does nothing with them:
+                // REQUEST_BODY has the body for every body processor.
+                if name == CtlName::ForceRequestBodyVariable
+                    && !value.eq_ignore_ascii_case(b"on")
+                    && !value.eq_ignore_ascii_case(b"off")
+                {
+                    return syntax(raw.at, "ctl:forceRequestBodyVariable needs On or Off");
+                }
                 let value = self.strings.intern(value);
                 DraftEffect::Ready(Effect::Ctl(Ctl::Other { name, value }))
             }

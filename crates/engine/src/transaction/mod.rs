@@ -175,8 +175,12 @@ impl Transaction {
     }
 
     /// Parses the whole body, empty when there is none, and runs the rules of phase 2.
-    /// Call it once.
+    /// Call it once. After `ctl:ruleEngine=Off` the body is not read: no rule and no
+    /// check runs, and nothing is reported about it.
     pub fn request_body(&mut self, bytes: &[u8]) {
+        if self.state.off {
+            return;
+        }
         let body = Body::parse(
             bytes,
             self.state.choice,
@@ -196,6 +200,9 @@ impl Transaction {
             ..
         } = &*self.engine;
         Run::new(program, limits, &self.request, body, &mut self.state).phase(phase);
+        if self.state.off {
+            return;
+        }
         check::run(
             checks,
             phase,

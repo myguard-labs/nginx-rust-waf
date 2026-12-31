@@ -13,6 +13,9 @@
 //!
 //! Behaviour follows libmodsecurity 3.0.19. The known differences:
 //!
+//! - A `SecUnicodeMapFile` whose file has no entries for the code page, or a broken one, is
+//!   an error, and so is code page 0. There the map stays almost empty or unused, in
+//!   silence. A file name with blanks needs quotes here.
 //! - An unknown `@name` skips the rule. There it becomes a regular expression.
 //! - A chain without a last rule is skipped and reported. There it is loaded.
 //! - A `SecAction` with `chain` is skipped and reported. There it runs, and `chain` binds
@@ -101,6 +104,7 @@ pub struct Counts {
     pub sec_default_action: usize,
     pub sec_marker: usize,
     pub sec_component_signature: usize,
+    pub sec_unicode_map_file: usize,
     pub sec_rule_remove: usize,
     pub sec_rule_update_target_by_id: usize,
     /// By tag or by message.

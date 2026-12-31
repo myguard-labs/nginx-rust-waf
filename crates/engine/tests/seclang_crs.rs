@@ -42,20 +42,17 @@ const PHASE_5: &str = "
 ";
 
 /// Skipped for something else than their phase: id, reason, item.
-const OTHER: [(u64, Unsupported, &str); 5] = [
+const OTHER: [(u64, Unsupported, &str); 3] = [
     (901320, Unsupported::Action, "initcol"),
-    (901340, Unsupported::Ctl, "forceRequestBodyVariable"),
     (905100, Unsupported::Ctl, "auditEngine"),
     (905110, Unsupported::Ctl, "auditEngine"),
-    (920480, Unsupported::Ctl, "forceRequestBodyVariable"),
 ];
 
 /// Skipped rules that are a chain, with the number of `SecRule` lines. All others have one.
-const CHAINS: [(u64, u32); 6] = [
+const CHAINS: [(u64, u32); 5] = [
     (901320, 3),
     (905100, 2),
     (905110, 3),
-    (920480, 2),
     (954130, 2),
     (959101, 2),
 ];
@@ -157,10 +154,10 @@ fn what_is_not_skipped_is_loaded() {
     let Some(disk) = Disk::from_env() else { return };
     let Loaded { rules, report } = disk.load(ALL);
     let phases = [1, 2, 3, 4, 5].map(|phase| rules.phase(phase).len());
-    assert_eq!(phases, [178, 298, 0, 0, 0]);
-    assert_eq!(rules.len(), 476);
-    assert_eq!(rules.links.len(), 546);
-    assert_eq!(report.skipped_rules(), 174);
+    assert_eq!(phases, [180, 298, 0, 0, 0]);
+    assert_eq!(rules.len(), 478);
+    assert_eq!(rules.links.len(), 549);
+    assert_eq!(report.skipped_rules(), 171);
     // Together all 711 SecRule and 9 SecAction lines.
     assert_eq!(rules.links.len() + report.skipped_rules(), 720);
 }

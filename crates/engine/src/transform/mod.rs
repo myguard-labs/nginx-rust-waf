@@ -8,9 +8,9 @@
 //! change for equal bytes (`t:length` on "1").
 //!
 //! Known limits, as conditions:
-//! - `t:urlDecodeUni` has no `SecUnicodeMapFile`: `%uHHHH` gives the low byte, and plain
-//!   ASCII for the full-width characters U+FF01 to U+FF5E, as libmodsecurity does without
-//!   a map.
+//! - `t:urlDecodeUni` without a [`UnicodeMap`] (`SecUnicodeMapFile`), and for a code that
+//!   the map does not have, gives the low byte of `%uHHHH`, and plain ASCII for the
+//!   full-width characters U+FF01 to U+FF5E, as libmodsecurity does.
 //! - Letters and white space are those of the C locale.
 //! - A number in an HTML entity saturates at 64 bits on every platform.
 
@@ -21,8 +21,11 @@ mod html;
 mod path;
 mod scan;
 mod strip;
+mod unicode;
 
 use std::borrow::Cow;
+
+pub use unicode::{MAX_FILE, UnicodeMap};
 
 /// One transformation, found by its SecLang name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -132,6 +135,12 @@ impl Transformation {
     ///
     /// The result is at most three times as long as the input, or 20 bytes.
     pub fn apply_into(self, input: &[u8], out: &mut Vec<u8>) -> bool {
+        self.apply_mapped(input, out, None)
+    }
+
+    /// [`Transformation::apply_into`] with the map of `SecUnicodeMapFile`, which only
+    /// `urlDecodeUni` reads. So a result is only good for the same map.
+    pub fn apply_mapped(self, input: &[u8], out: &mut Vec<u8>, map: Option<&UnicodeMap>) -> bool {
         match self {
             Self::None => false,
             Self::Base64Decode => base64::decode(input, out),
@@ -151,7 +160,7 @@ impl Transformation {
             Self::RemoveWhitespace => strip::remove_whitespace(input, out),
             Self::ReplaceComments => strip::replace_comments(input, out),
             Self::Sha1 => encode::sha1(input, out),
-            Self::UrlDecodeUni => decode::url_uni(input, out),
+            Self::UrlDecodeUni => decode::url_uni(input, out, map),
             Self::Utf8ToUnicode => encode::utf8_to_unicode(input, out),
         }
     }

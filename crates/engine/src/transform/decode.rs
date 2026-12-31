@@ -3,6 +3,7 @@
 
 //! Escapes: `%HH`, `%uHHHH`, and the backslash forms of JavaScript, CSS and C.
 
+use super::UnicodeMap;
 use super::scan::{Piece, replace};
 use memchr::{memchr, memchr2};
 
@@ -49,7 +50,7 @@ fn piece(byte: u8, len: usize) -> Option<Piece> {
     })
 }
 
-pub fn url_uni(input: &[u8], out: &mut Vec<u8>) -> bool {
+pub fn url_uni(input: &[u8], out: &mut Vec<u8>, map: Option<&UnicodeMap>) -> bool {
     replace(
         input,
         out,
@@ -64,7 +65,11 @@ pub fn url_uni(input: &[u8], out: &mut Vec<u8>) -> bool {
                 return piece(byte, 3);
             }
             match s.get(1)? {
-                b'u' | b'U' => piece(narrow(hex4(&s[2..])?), 6),
+                b'u' | b'U' => {
+                    let code = hex4(&s[2..])?;
+                    let mapped = map.and_then(|map| map.get(code));
+                    piece(mapped.unwrap_or_else(|| narrow(code)), 6)
+                }
                 _ => None,
             }
         },
