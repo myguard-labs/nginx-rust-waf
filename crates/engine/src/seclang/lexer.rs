@@ -21,6 +21,8 @@ pub(crate) enum Directive<'a> {
     DefaultAction(&'a [u8]),
     Marker(&'a [u8]),
     ComponentSignature(&'a [u8]),
+    /// The map file and the code page.
+    UnicodeMapFile(&'a [u8], &'a [u8]),
     /// Everything up to the end of the line: ids and ranges, each with or without quotes.
     RemoveById(&'a [u8]),
     RemoveByTag(&'a [u8]),
@@ -162,6 +164,9 @@ impl<'a> Lexer<'a> {
             Directive::Marker(self.one_line("a name")?)
         } else if is("SecComponentSignature") {
             Directive::ComponentSignature(self.argument("a signature")?)
+        } else if is("SecUnicodeMapFile") {
+            let file = self.one_line("a file name")?;
+            Directive::UnicodeMapFile(file, self.one_line("a code page")?)
         } else if is("Include") {
             Directive::Include(self.one_line("a file name")?)
         } else if is("SecRuleRemoveById") {

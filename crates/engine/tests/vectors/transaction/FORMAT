@@ -9,6 +9,7 @@ One item per line, ASCII. Lines starting with "#" are comments. A case is the
 lines from "case" up to the next "case" or the end of the file, in this order:
 
     case NAME                      unique, the rest of the line
+    data NAME TEXT                 one line of a file that the rules name, in order
     rule TEXT                      one line of the rule file, in order; the
                                    links of a chain are lines of their own
     request METHOD URI VERSION     VERSION as "1.1"

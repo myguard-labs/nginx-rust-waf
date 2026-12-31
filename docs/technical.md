@@ -61,11 +61,17 @@ bench gets detention.
   phases 1 and 2 on one request, in the order of libmodsecurity 3.0.19, and
   reports which ones matched. It stops no request. Work over a limit is left
   out and sets a flag. Rule and target exclusions, also those of `ctl`, hold
-  for one request. The caller can give the engine extra checks for a phase:
+  for one request. After `ctl:ruleEngine=Off` the rules of the running phase go
+  on and are reported, as in 3.0.19; phase 2 does not run, the body is not read
+  and no extra check runs. `On` and `DetectionOnly` both mean go on and report,
+  because the engine only detects. `ctl:forceRequestBodyVariable` is accepted
+  and changes nothing, as in 3.0.19: `REQUEST_BODY` holds the body for every
+  body processor. The caller can give the engine extra checks for a phase:
   they read the values of a request after its rules and report findings, which
   are kept apart from the rule matches and cannot change them.
 - [`transform`](../crates/engine/src/transform/mod.rs) has the transformations
-  of the CRS (`t:`).
+  of the CRS (`t:`). The code page that `SecUnicodeMapFile` names is read when the
+  rules load, and `urlDecodeUni` uses it for `%uHHHH` in all of them.
 - [`tx`](../crates/engine/src/tx/mod.rs) keeps the TX variables of a request:
   `setvar`, captures and `%{...}` macros. It follows libmodsecurity 3.0.19,
   except that a sum outside the range of a 32-bit integer stops at its end and

@@ -576,7 +576,9 @@ impl Support {
                 A::Ver,
             ]),
             ctls: Set::of(&[
+                C::ForceRequestBodyVariable,
                 C::RequestBodyProcessor,
+                C::RuleEngine,
                 C::RuleRemoveById,
                 C::RuleRemoveByTag,
                 C::RuleRemoveTargetById,

@@ -156,7 +156,8 @@ impl Tx {
     }
 
     /// Names and values of all variables that are set, in the order in which the names
-    /// were first stored. A name is as it was first written.
+    /// were first stored. A name is as it was written when
+    /// the variable was set the first time, or the first time after it was removed.
     pub fn iter<'a>(
         &'a self,
         vars: &'a dyn Variables,
@@ -225,7 +226,7 @@ impl Tx {
             self.keys.resize(rules.keys.len(), Cell::new(0));
         }
         let (name, key): (&[u8], _) = match name {
-            TxName::Fixed(key) => (rules.keys.get(key), Some(key)),
+            TxName::Fixed(key, written) => (rules.strings.get(written), Some(key)),
             TxName::Dynamic(text) => {
                 self.expand_into(rules, text, vars, &mut name_buffer);
                 (&name_buffer, None)
@@ -318,6 +319,7 @@ impl Tx {
         let Some(at) = known.or_else(|| self.entry(name, 0)) else {
             return;
         };
+        self.rename_unset(at, name);
         let number = self.read(&self.entries[at], vars).map_or(0, leading_int);
         self.entries[at].value = decimal(to(number, amount));
     }
@@ -368,10 +370,20 @@ impl Tx {
         fits
     }
 
+    /// A variable that is set again after it was removed takes the new spelling.
+    /// `name` is the name of the entry in any case, so it has the same length.
+    fn rename_unset(&mut self, at: usize, name: &[u8]) {
+        let entry = &self.entries[at];
+        if matches!(entry.value, Value::Unset) {
+            self.bytes[span(entry.name)].copy_from_slice(name);
+        }
+    }
+
     /// The entry of `name`. A new one is made only when it fits together with a value
     /// of `value` bytes.
     fn entry(&mut self, name: &[u8], value: usize) -> Option<usize> {
         if let Some(at) = self.find(name) {
+            self.rename_unset(at, name);
             return Some(at);
         }
         let more = name

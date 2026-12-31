@@ -24,6 +24,8 @@ const DIFFERENCES: &str = include_str!("vectors/transaction/known-differences");
 struct Case<'a> {
     name: &'a str,
     rules: String,
+    /// The files that the rules name.
+    data: BTreeMap<&'a str, String>,
     request: [&'a str; 3],
     headers: Vec<(&'a str, &'a str)>,
     body: Cow<'a, str>,
@@ -46,6 +48,10 @@ fn cases() -> Vec<Case<'static>> {
         }
         let case = cases.last_mut().expect("a case first");
         match kind {
+            "data" => {
+                let (name, text) = rest.split_once(' ').unwrap_or((rest, ""));
+                writeln!(case.data.entry(name).or_default(), "{text}").unwrap();
+            }
             "rule" => writeln!(case.rules, "{rest}").unwrap(),
             "request" => {
                 let parts: Vec<_> = rest.split(' ').collect();
@@ -75,6 +81,10 @@ fn engine(rules: &str) -> Arc<Engine> {
 }
 
 fn engine_with(rules: &str, limits: Limits) -> Arc<Engine> {
+    engine_from(rules, &MemoryLoader::default(), limits)
+}
+
+fn engine_from(rules: &str, files: &MemoryLoader, limits: Limits) -> Arc<Engine> {
     let first = Source {
         name: "main.conf".into(),
         bytes: rules.as_bytes().into(),
@@ -83,12 +93,7 @@ fn engine_with(rules: &str, limits: Limits) -> Arc<Engine> {
     support
         .transforms
         .insert(Transform::from_name(b"trim").expect("trim"));
-    let loaded = load(
-        first,
-        &MemoryLoader::default(),
-        &support,
-        &LoadLimits::default(),
-    );
+    let loaded = load(first, files, &support, &LoadLimits::default());
     let loaded = loaded.unwrap_or_else(|error| panic!("{error}"));
     // A `ctl` that names no rule is reported too, but its rule is there.
     let report = loaded.report;
@@ -142,7 +147,9 @@ fn tx_line(name: &str, value: Option<&[u8]>) -> String {
 /// What is different from the vector: the line that the engine would have there, and the
 /// line of the vector.
 fn differences(case: &Case<'_>) -> Vec<(String, String)> {
-    let engine = engine(&case.rules);
+    let files = case.data.iter();
+    let files = files.map(|(&name, text)| (name, text.as_str())).collect();
+    let engine = engine_from(&case.rules, &files, Limits::default());
     let transaction = run(engine.clone(), case);
     let mut found = Vec::new();
     for refused in engine.program().refused() {
@@ -201,7 +208,7 @@ fn vectors_give_the_result_of_the_reference() {
     }
     assert!(failed.is_empty(), "\n{failed}");
     assert!(known.is_empty(), "no such case: {known:?}");
-    assert_eq!(cases.len(), 209);
+    assert_eq!(cases.len(), 277);
 }
 
 fn request<'a>(rules: &str, header: &'a str) -> Case<'a> {
@@ -1022,4 +1029,22 @@ fn the_text_of_an_xml_body_can_be_excluded() {
         assert_eq!(transaction.tx(b"n"), Some(&b"1"[..]), "{rules}");
         assert_eq!(transaction.tx(b"name"), Some(&b"XML://@*"[..]), "{rules}");
     }
+}
+
+#[test]
+fn two_spellings_of_a_tx_name_are_one_variable_that_reports_as_written() {
+    // Both targets of rule 3 and 4 differ only in the spelling, which reports and no
+    // exclusion may see.
+    let rules = r#"SecAction "id:1,phase:2,pass,log,setvar:tx.MyKey=a"
+SecAction "id:2,phase:2,pass,log,setvar:tx.MYKEY=b"
+SecRule TX:mykey "@streq b" "id:3,phase:2,pass,log,setvar:'tx.one=%{MATCHED_VAR_NAME}'"
+SecRule TX:MYkey "@streq b" "id:4,phase:2,pass,log,setvar:'tx.two=%{MATCHED_VAR_NAME}'"
+SecRule TX:/^my/ "@streq b" "id:5,phase:2,pass,log,setvar:'tx.stored=%{MATCHED_VAR_NAME}'"
+SecRule &TX:myKEY|!TX:MYKEY "@ge 0" "id:6,phase:2,pass,log"
+SecRule REQUEST_METHOD "@streq GET" "id:7,phase:2,pass,log,setvar:'tx.all=%{tx.one} %{tx.two} %{tx.stored}'""#;
+    let case = request(rules, "");
+    let transaction = run(engine(&case.rules), &case);
+    assert_eq!(ids(&transaction), [3, 4, 5, 7]);
+    let all = transaction.tx(b"all");
+    assert_eq!(all, Some(&b"TX:mykey TX:MYkey TX:MyKey"[..]));
 }

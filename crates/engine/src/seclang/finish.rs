@@ -16,6 +16,7 @@ use super::rules::{
 use super::support::{Name, Var};
 use super::target::{Pieces, literal_text};
 use super::{Loaded, target};
+use crate::transform::UnicodeMap;
 
 /// Finds links by id, tag or message. Every list is sorted, and so is every answer.
 struct Lookup {
@@ -203,6 +204,9 @@ pub(crate) fn finish(mut builder: Builder<'_, '_>) -> Result<Loaded, Error> {
         tags: builder.tags.finish(),
         indexes: indexes.finish(),
         signatures: builder.signatures.into(),
+        unicode_map: builder
+            .unicode
+            .map(|entries| Box::new(UnicodeMap::new(&entries))),
     };
     Ok(Loaded {
         rules,
@@ -318,14 +322,16 @@ fn final_targets(
         return (targets, exclusions);
     }
 
+    // The spelling of a key is not part of what a target selects.
+    let selects = |target: Target| (target.var, target.selector, target.count);
     let mut known = HashSet::with_capacity(exclusions.len());
-    exclusions.retain(|&target| known.insert(target));
+    exclusions.retain(|&target| known.insert(selects(target)));
     // An exclusion takes away the variable and also its count.
     targets.retain(|&target| {
-        !known.contains(&Target {
+        !known.contains(&selects(Target {
             count: false,
             ..target
-        })
+        }))
     });
 
     // One bit for every variable that is still inspected, and for every one of which the
