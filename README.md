@@ -8,8 +8,7 @@ libmodsecurity or Coraza at runtime.
 
 **This is a test branch, with no audit yet.** With `waf on` the module runs the rules on the
 line, the headers and the body of each request and logs what matches. Only with
-`SecRuleEngine On` in the rules it also refuses requests, for now by the rules of phase 1
-alone: a decision of phase 2 is logged and the request is served. A large body is
+`SecRuleEngine On` in the rules it also refuses requests in phases 1 and 2. A large body is
 [not inspected in full](docs/technical.md#request-bodies), and nginx answers a chunked
 one over `client_max_body_size` with status 413. Keep your existing protection in place.
 The professor awards marks for a library that loads, for reading the rules and for
@@ -53,7 +52,7 @@ inherits what it does not set. `nginx -t` fails when a rules file is missing or
 has broken syntax, and when `waf on` has no rules. A rule that is not supported
 is skipped with a warning.
 
-`SecRuleEngine On` in the rules file lets rules of phase 1 [refuse a
+`SecRuleEngine On` in the rules file lets rules in both request phases [refuse a
 request](docs/technical.md#refused-requests). `DetectionOnly`, also the default,
 only logs, and `SecRuleEngine Off` stops the inspection.
 
@@ -82,7 +81,7 @@ git config core.hooksPath .githooks
 ## Where this is going
 
 Next come CRS regression results through the module and a comparison with
-libmodsecurity using the same rules and traffic. Phase 1 blocking is for testing
+libmodsecurity using the same rules and traffic. Blocking is for testing
 on this branch until the blocking work is audited and ready to merge.
 
 The [technical guide](docs/technical.md) covers the crate boundary, nginx ABI,

@@ -14,6 +14,7 @@ set -euo pipefail
 [ "$#" -eq 2 ] || { echo "usage: $0 <nginx> <module.so>" >&2; exit 2; }
 NGINX="$(realpath -e -- "$1")"
 MODULE_SO="$(realpath -e -- "$2")"
+CI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=ci/tools/nginx-instance.sh
 source "$(dirname "${BASH_SOURCE[0]}")/tools/nginx-instance.sh"
 
@@ -43,6 +44,13 @@ SecRule ARGS:q "@streq moved" "id:6,phase:1,status:301,redirect:'http://other.te
 SecRule ARGS:q "@streq empty" "id:7,phase:1,deny,status:204,nolog"
 SecRule ARGS:q "@streq fine" "id:8,phase:1,deny,status:200,nolog"
 SecRule ARGS:q "@streq fixture-log" "id:9,phase:1,pass,log"
+SecRule REQUEST_HEADERS:Content-Type "@streq application/json" "id:15,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON"
+SecRule REQUEST_HEADERS:Content-Type "@streq text/xml" "id:16,phase:1,pass,nolog,ctl:requestBodyProcessor=XML"
+SecRule ARGS:fixture "@streq body-deny" "id:10,phase:2,deny,log"
+SecRule ARGS:json.fixture "@streq body-deny" "id:11,phase:2,deny,log"
+SecRule XML:/* "@contains body-deny" "id:12,phase:2,deny,log"
+SecRule ARGS:fixture "@streq body-drop" "id:13,phase:2,drop,nolog"
+SecRule ARGS:fixture "@streq body-moved" "id:14,phase:2,redirect:'/landing',nolog"
 RULES
 # Another file than the others: rules that refuse everything.
 printf 'SecRuleEngine On\nSecAction "id:100,phase:1,deny,status:410,nolog"\n' >"$WORK/etc/strict.conf"
@@ -50,6 +58,7 @@ for mode in On DetectionOnly Off; do
     printf 'SecRuleEngine %s\nInclude rules\n' "$mode" >"$WORK/etc/$mode.conf"
 done
 cp "$WORK/etc/rules" "$WORK/etc/unset.conf"
+printf 'SecRuleEngine On\nInclude %s\n' "$CI/../conf/waf-base.conf" >"$WORK/etc/body-limit.conf"
 
 cat >"$WORK/etc/nginx.conf" <<CONF
 load_module $MODULE_SO;
@@ -70,7 +79,18 @@ http {
         waf_rules_file On.conf;
         location / { }
         location /proxy { proxy_pass http://unix:$WORK/up.sock; }
-        location /dav/ { alias $WORK/dav/; dav_methods DELETE; }
+        location /file { client_body_in_file_only clean; proxy_pass http://unix:$WORK/up.sock; }
+        location /unbuffered {
+            proxy_request_buffering off;
+            proxy_http_version 1.1;
+            proxy_pass http://unix:$WORK/up.sock;
+        }
+        location /body-limit {
+            client_max_body_size 14m;
+            waf_rules_file body-limit.conf;
+            proxy_pass http://unix:$WORK/up.sock;
+        }
+        location /dav/ { alias $WORK/dav/; dav_methods DELETE PUT; }
         location /detect { waf_rules_file DetectionOnly.conf; proxy_pass http://unix:$WORK/up.sock; }
         location /off { waf_rules_file Off.conf; proxy_pass http://unix:$WORK/up.sock; }
         location /own/ { error_page 403 /403.html; proxy_pass http://unix:$WORK/up.sock; }
@@ -98,6 +118,7 @@ http {
     # The backend: it counts what it gets.
     server {
         listen unix:$WORK/up.sock;
+        client_max_body_size 14m;
         access_log $WORK/up.log short;
         location / { return 200 "backend\n"; }
     }
@@ -163,9 +184,9 @@ refused with status 403 [rule "1"] [uri "/proxy?q=fixture-deny"]' req '/proxy?q=
 expect 'refused with a status, by a rule with nolog' 418 '' \
     'refused with status 418 [rule "2"] [uri "/proxy?q=teapot"]' req '/proxy?q=teapot'
 backend_saw 0
-expect 'a rule of phase 2 does not refuse yet' 200 backend 'rule matched [id "3"] [uri "/proxy?q=late"]
-not refused: the rule is in phase 2 [rule "3"] [uri "/proxy?q=late"]' req '/proxy?q=late'
-backend_saw 1
+expect 'phase 2 without a body' 403 '403 Forbidden' 'rule matched [id "3"] [uri "/proxy?q=late"]
+refused with status 403 [rule "3"] [uri "/proxy?q=late"]' req '/proxy?q=late'
+backend_saw 0
 
 echo "-- request argument limit"
 args="$(printf 'a=1&%.0s' {1..999})a=1"
@@ -187,19 +208,19 @@ expect 'DELETE, ordinary' 204 '' '' req '/dav/file' -X DELETE
 [ ! -e "$WORK/dav/file" ] || fail "the ordinary DELETE did nothing"
 
 echo "-- drop"
-# closed <status of curl> <curl option>...: the client gets no answer.
+# closed <status of curl> <path> <curl option>...: the client gets no answer.
 closed() {
     local want="$1" status=0
     shift
-    req '/proxy?q=drop' "$@" >"$WORK/closed" 2>/dev/null || status=$?
+    req "$@" >"$WORK/closed" 2>/dev/null || status=$?
     echo "curl $status, status $(tail -n1 "$WORK/closed")"
     [ "$status" -ne "$want" ] || echo closed
 }
 dropped='refused with status 444 [rule "4"] [uri "/proxy?q=drop"]'
 # 52 is an empty answer, 92 a reset stream.
-expect 'drop' closed 'status 000' "$dropped" closed 52
-expect 'drop with a body' closed 'status 000' "$dropped" closed 52 --data a=1
-expect 'drop, HTTP/2' closed 'status 000' "$dropped" closed 92 --http2-prior-knowledge
+expect 'drop' closed 'status 000' "$dropped" closed 52 '/proxy?q=drop'
+expect 'drop with a body' closed 'status 000' "$dropped" closed 52 '/proxy?q=drop' --data a=1
+expect 'drop, HTTP/2' closed 'status 000' "$dropped" closed 92 '/proxy?q=drop' --http2-prior-knowledge
 backend_saw 0
 
 echo "-- redirect"
@@ -307,8 +328,8 @@ for _ in {1..20}; do
     req '/proxy?q=fixture-deny' >"$WORK/many"
     req '/own-strict/?q=fixture-deny' --data a=1 >"$WORK/many"
     req '/proxy?to=/a' >"$WORK/many"
-    closed 52 >"$WORK/many"
-    closed 92 --http2-prior-knowledge >"$WORK/many"
+    closed 52 '/proxy?q=drop' >"$WORK/many"
+    closed 92 '/proxy?q=drop' --http2-prior-knowledge >"$WORK/many"
 done
 now="$(settled_fds "$baseline")"
 [ "$now" -eq "$baseline" ] || fail "$now open descriptors after 100 refusals, $baseline before"
@@ -322,6 +343,87 @@ expect 'DetectionOnly' 200 backend 'rule matched [id "1"] [uri "/detect?q=fixtur
 expect 'no SecRuleEngine' 200 backend 'rule matched [id "1"] [uri "/unset?q=fixture-deny"]' req '/unset?q=fixture-deny'
 expect 'Off' 200 backend '' req '/off?q=fixture-deny'
 backend_saw 3
+
+echo "-- phase 2 with a body"
+body_denied() {
+    local rule="$1" path="$2"
+    printf 'rule matched [id "%s"] [uri "%s"]\nrefused with status 403 [rule "%s"] [uri "%s"]' \
+        "$rule" "$path" "$rule" "$path"
+}
+form=(--data fixture=body-deny)
+expect 'form refusal' 403 '403 Forbidden' "$(body_denied 10 /proxy)" req /proxy "${form[@]}"
+expect 'JSON refusal' 403 '403 Forbidden' "$(body_denied 11 /proxy)" \
+    req /proxy -H 'Content-Type: application/json' --data '{"fixture":"body-deny"}'
+expect 'XML refusal' 403 '403 Forbidden' "$(body_denied 12 /proxy)" \
+    req /proxy -H 'Content-Type: text/xml' --data '<fixture>body-deny</fixture>'
+expect 'multipart refusal' 403 '403 Forbidden' "$(body_denied 10 /proxy)" req /proxy -F fixture=body-deny
+expect 'file body refusal' 403 '403 Forbidden' "$(body_denied 10 /file)" req /file "${form[@]}"
+expect 'chunked refusal' 403 '403 Forbidden' "$(body_denied 10 /proxy)" \
+    req /proxy -H 'Transfer-Encoding: chunked' "${form[@]}"
+expect 'unbuffered proxy refusal' 403 '403 Forbidden' "$(body_denied 10 /unbuffered)" \
+    req /unbuffered "${form[@]}"
+expect 'HTTP/2 body refusal' 403 '403 Forbidden' "$(body_denied 10 /proxy)" \
+    req /proxy --http2-prior-knowledge "${form[@]}"
+expect 'phase 2 drop with a body' closed 'status 000' 'refused with status 444 [rule "13"] [uri "/proxy"]' \
+    closed 52 /proxy --data fixture=body-drop
+expect 'phase 2 drop with a body, HTTP/2' closed 'status 000' \
+    'refused with status 444 [rule "13"] [uri "/proxy"]' \
+    closed 92 /proxy --http2-prior-knowledge --data fixture=body-drop
+expect 'phase 2 redirect with a body' 302 $'\nLocation: http://localhost/landing\r' \
+    'refused with status 302 [rule "14"] [uri "/proxy"]' location /proxy --data fixture=body-moved
+expect 'phase 2 error_page' 403 'own page' "$(body_denied 10 /own-strict/)" \
+    req /own-strict/ "${form[@]}"
+expect 'phase 2 DAV refusal' 403 '403 Forbidden' "$(body_denied 10 /dav/body)" \
+    req /dav/body -X PUT "${form[@]}"
+[ ! -e "$WORK/dav/body" ] || fail 'the refused PUT created a file'
+expect 'ordinary DAV request' 201 '' '' req /dav/body -X PUT --data fixture=ordinary
+[ "$(cat "$WORK/dav/body")" = fixture=ordinary ] || fail 'the ordinary PUT did not write the body'
+backend_saw 0
+
+# The client sends ordinary bytes just over the module limit and under nginx's limit.
+body_limit=13107200
+head -c "$body_limit" /dev/zero >"$WORK/large"
+octets=(-H 'Expect:' -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/large")
+expect 'the exact inspection size limit' 200 backend \
+    'rule matched [id "200105"] [msg "No body processor for this Content-Type: no arguments read from the body"] [uri "/body-limit"]' \
+    req /body-limit "${octets[@]}"
+backend_saw 1
+printf x >>"$WORK/large"
+cut_lines='not inspected in full [flag "waf_inbound_data_error"] [uri "/body-limit"]
+rule matched [id "200104"] [msg "The request body is too large to be inspected whole"] [uri "/body-limit"]
+refused with status 413 [rule "200104"] [uri "/body-limit"]'
+expect 'the inspection size cut reaches rule 200104' 413 '413 Request Entity Too Large' "$cut_lines" \
+    req /body-limit "${octets[@]}"
+backend_saw 0
+
+# Separate the headers and body across reads. With only the headers sent, nginx owns cleanup.
+headers='POST /proxy HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 17\r\n\r\n'
+raw_body() { python3 -I "$CI/tools/live-client.py" raw "$WORK/http.sock" "$@"; }
+expect 'body sent after the headers' 403 '403 Forbidden' "$(body_denied 10 /proxy)" \
+    raw_body "$headers" fixture=body-deny
+raw_body --leave "$headers" fixture=body
+for _ in {1..20}; do
+    grep -qF 'client prematurely closed connection' "$WORK/error.log" && break
+    sleep 0.1
+done
+grep -qF 'client prematurely closed connection' "$WORK/error.log" || fail 'nginx did not observe the abort'
+[ -z "$(new_lines)" ] || fail 'the module evaluated an aborted body'
+backend_saw 0
+
+expect 'ordinary body' 200 backend '' req /proxy --data fixture=ordinary
+expect 'DetectionOnly body' 200 backend 'rule matched [id "10"] [uri "/detect"]' req /detect "${form[@]}"
+expect 'Off body' 200 backend '' req /off "${form[@]}"
+backend_saw 3
+
+after_body_refusal() {
+    local socket="$WORK/http.sock" url='http://localhost/proxy'
+    curl -sS --max-time 10 --unix-socket "$socket" -o /dev/null -w '%{num_connects} %{http_code}\n' "${form[@]}" "$url" \
+        --next -sS --max-time 10 --unix-socket "$socket" -w '%{num_connects} %{http_code}\n' "$url"
+}
+expect 'keep-alive after a body refusal' '0 200' $'1 403\nbackend' "$(body_denied 10 /proxy)" after_body_refusal
+backend_saw 1
+now="$(settled_fds "$baseline")"
+[ "$now" -eq "$baseline" ] || fail "$now open descriptors after the phase 2 cases, $baseline before"
 
 stop_nginx
 [ -z "$(new_lines)" ] || fail "a line in the log that no request explains"

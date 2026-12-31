@@ -81,24 +81,6 @@ impl Display for Refusal<'_> {
     }
 }
 
-/// The line for a request that a rule of phase 2 refuses, which is not done yet.
-pub struct Unanswered<'a> {
-    pub rule: u64,
-    /// As in [`Line`].
-    pub uri: &'a [u8],
-}
-
-impl Display for Unanswered<'_> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "not refused: the rule is in phase 2 [rule \"{}\"]",
-            self.rule
-        )?;
-        write_uri(f, self.uri)
-    }
-}
-
 /// Whether the event says that the body has an error. When the engine did not get the body as
 /// it was sent, that is not so: the end of a JSON text is missing after a cut, and an XML
 /// document that nginx has thrown away is an empty one.

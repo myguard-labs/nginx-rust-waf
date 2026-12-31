@@ -74,6 +74,9 @@ cat >"$REFUSALS" <<'RULES'
 SecRuleEngine On
 SecRule ARGS:fixture "@streq deny" "id:1,phase:1,deny,nolog"
 SecRule ARGS:fixture "@streq redirect" "id:2,phase:1,redirect:'/landing',nolog"
+SecRule ARGS_POST "@streq deny" "id:3,phase:2,deny,nolog"
+SecRule ARGS_POST "@streq redirect" "id:4,phase:2,redirect:'/landing',nolog"
+SecRule INBOUND_DATA_ERROR "@eq 1" "id:5,phase:2,deny,status:413,log"
 RULES
 # As root, the workers run as another user.
 chmod 711 "$WORK"
@@ -142,22 +145,22 @@ same() {
 
 request_parts
 
-# many <count> <path> <curl option>...: every one must be answered with 200.
+# many <count> <status> <path> <curl option>...: every one gets that status.
 many() {
-    local count="$1" path="$2" got i
-    shift 2
+    local count="$1" expected="$2" path="$3" got i
+    shift 3
     got="$(for ((i = 0; i < count; i++)); do printf 'url = "%s"\noutput = "/dev/null"\n' "$URL$path"; done |
         curl -sS --globoff --max-time 120 -w '%{http_code}\n' "$@" -K -)" || fail "no answer for $path"
     got="$(sort <<<"$got" | uniq -c | xargs)"
-    [ "$got" = "$count 200" ] || fail "not $count answers with 200 for $path: $got"
+    [ "$got" = "$count $expected" ] || fail "not $count answers with $expected for $path: $got"
 }
 
 # mixed <factor>: all kinds of request, factor times 100 of them.
 mixed() {
-    many "$((60 * $1))" '/?q=hello'
-    many "$((25 * $1))" "$ATTACK"
-    many "$((10 * $1))" / --data-binary "@$WORK/small"
-    many "$((5 * $1))" / -H 'Expect:' --data-binary "@$WORK/large"
+    many "$((60 * $1))" 200 '/?q=hello'
+    many "$((25 * $1))" 200 "$ATTACK"
+    many "$((10 * $1))" 200 / --data-binary "@$WORK/small"
+    many "$((5 * $1))" 200 / -H 'Expect:' --data-binary "@$WORK/large"
 }
 
 # Writes the cases of the prober. Each leaves all counts as they were; the last one also
@@ -308,6 +311,16 @@ failures() {
         'waf: not inspected: no memory to refuse it'
     failed 'no memory to mark a redirect' '/fixture?fixture=redirect&point=fail-refuse' \
         'waf: not inspected: no memory to refuse it'
+    failed 'no memory to copy the body under On' '/fixture?point=fail-copy' \
+        'waf: the body is not inspected: no memory for a copy of it' \
+        -H 'Expect:' --data-binary "@$WORK/large"
+    seen 'the body read failure reached phase 2' 'waf: rule matched [id "5"]'
+    failed 'no memory to mark a phase 2 denial' '/fixture?point=fail-refuse' \
+        'waf: not inspected: no memory to refuse it' --data a=deny
+    failed 'no memory to prepare a phase 2 Location' '/fixture?point=fail-location' \
+        'waf: not inspected: no memory to refuse it' --data a=redirect
+    failed 'no memory to mark a phase 2 redirect' '/fixture?point=fail-refuse' \
+        'waf: not inspected: no memory to refuse it' --data a=redirect
 }
 
 echo "-- failed allocations"
@@ -360,6 +373,37 @@ dirty_after="$(field "$after" .smaps.private_dirty)"
     fail "private dirty memory grew from $dirty_before to $dirty_after KiB in 2000 requests"
 echo "ok: 2000 requests, pool and descriptors the same, private dirty $dirty_before to $dirty_after KiB"
 
+echo "-- phase 2 refusal ownership"
+{
+    cat "$WORK/large"
+    printf '&fixture=redirect'
+} >"$WORK/redirect"
+
+# A small denial stays in a buffer. The redirect reads from a temporary file.
+body_refusals() { # <count> <path> [curl option]...
+    local count="$1" path="$2"
+    shift 2
+    many "$count" 403 "$path" "$@" --data a=deny
+    many "$count" 302 "$path" "$@" -H 'Expect:' --data-binary "@$WORK/redirect"
+}
+body_refusals 100 /fixture
+grep -F 'request: "POST /fixture ' "$WORK/error.log" | grep -F "$TO_FILE" >/dev/null ||
+    fail 'the phase 2 redirect did not use a temporary file'
+before="$(probe)"
+body_refusals 1000 /fixture
+[ "$(get /)" = served ] || fail 'ordinary requests do not continue after body refusals'
+after="$(probe)"
+same 'after 2000 body refusals' "$before" "$after" \
+    .pid .fds .pool.cycle_used .pool.cycle_blocks .pool.cycle_large .pool.cycle_cleanup
+[ "$(active "$before")" = "$(active "$after")" ] || fail 'body refusals left an active connection'
+refusal_dirty_before="$(field "$before" .smaps.private_dirty)"
+refusal_dirty_after="$(field "$after" .smaps.private_dirty)"
+[ "$refusal_dirty_before" -gt 0 ] && [ "$refusal_dirty_after" -gt 0 ] ||
+    fail 'the probe cannot read private dirty memory during body refusals'
+[ "$((refusal_dirty_after - refusal_dirty_before))" -lt "$DIRTY_LIMIT" ] ||
+    fail "private dirty memory grew from $refusal_dirty_before to $refusal_dirty_after KiB after body refusals"
+echo "ok: 2000 body refusals, connections, pool and descriptors the same, private dirty $refusal_dirty_before to $refusal_dirty_after KiB"
+
 echo "-- reloads"
 master="$(cat "$WORK/nginx.pid")"
 reloads() { # <times>
@@ -373,7 +417,7 @@ reloads() { # <times>
             [ -e "/proc/$old" ] || break
             sleep 0.1
         done
-        many 1 "$ATTACK"
+        many 1 200 "$ATTACK"
     done
 }
 # master_counts: descriptors and own memory in KiB.
@@ -467,6 +511,19 @@ leak_check "$STAYING/release/libngx_http_waf_module.so" || status=$?
 seen 'the module under Valgrind' 'waf: rule matched [id "941'
 echo "ok: no leak and no memory error under Valgrind"
 
+echo "-- phase 2 refusals under Valgrind"
+(
+    cp "$REFUSALS" "$RULES"
+    request_mix() {
+        (URL=http://localhost body_refusals 20 / --unix-socket "$WORK/http.sock") &&
+            [ "$(get /)" = served ]
+    }
+    status=0
+    leak_check "$STAYING/release/libngx_http_waf_module.so" || status=$?
+    [ "$status" -eq 0 ] || fail "Valgrind gave status $status after body refusals: $(tail -n60 "$WORK/valgrind.log")"
+    echo "ok: no leak and no memory error under Valgrind after body refusals"
+)
+
 echo "-- planted leaks, in a copy of the module"
 echo 'SecRule ARGS "@contains script" "id:941000,phase:2,pass,log"' >"$RULES"
 # control <what> <line planted at the start of the inspection> <text of the prober, or nothing>
@@ -474,7 +531,7 @@ control() {
     build_control "$2"
     conf "$CONTROL_SO"
     start
-    many 50 "$ATTACK"
+    many 50 200 "$ATTACK"
     local status=0
     run_cases "$WORK/control.log" || status=$?
     stop_nginx

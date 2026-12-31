@@ -585,9 +585,10 @@ ssize_t ngx_read_filX(void *file, void *buf, size_t size, off_t offset)
 C
 use_module "$WORK/unreadable.so"
 LD_PRELOAD="$WORK/no_read.so" start
-# The query is still in phase 2, and the backend gets the body.
-request 'a temporary file that cannot be read' '1' \
-    'the body is not inspected: cannot read its temporary file' 200 \
+# The query and the inbound error flag reach phase 2, and the backend gets the body.
+request 'a temporary file that cannot be read' '1 9' \
+    'the body is not inspected: cannot read its temporary file
+not inspected in full [flag "waf_inbound_data_error"] [uri "/saved?q=attack"]' 200 \
     '/saved?q=attack' --data-binary "@$WORK/long"
 stop_nginx
 
@@ -642,17 +643,22 @@ request 'the same with DetectionOnly' '1 2 3 4' '' 200 '/detect?q=attack' -H 'X-
 request 'the same with Off' '' '' 200 '/off?q=attack' -H 'X-Test: attack'
 stop_nginx
 
-echo "-- phase 1 panic with SecRuleEngine On"
+echo "-- panics with SecRuleEngine On"
 cat >"$RULES" <<'RULES'
 SecRuleEngine On
 SecRule ARGS:q "@streq fixture-deny" "id:1,phase:1,deny,nolog"
+SecRule ARGS_POST "@streq fixture-deny" "id:2,phase:2,deny,nolog"
 RULES
-server 'waf on; waf_rules_file rules.conf;'
+conf "server { listen unix:$WORK/up.sock; location / { return 200 'served\\n'; } }
+server { listen unix:$WORK/http.sock; waf on; waf_rules_file rules.conf;
+location /body-panic { proxy_pass http://unix:$WORK/up.sock; } }"
 use_module "$PANIC_SO"
 start
 request 'a phase 1 panic with blocking on' '' 'not inspected: internal error, see the message on stderr' \
     200 '/panic?q=fixture-deny'
-request 'an ordinary request after a phase 1 panic' '' '' 200 '/page?q=hello'
+request 'a phase 2 panic with blocking on' '' 'not inspected: internal error, see the message on stderr' \
+    200 /body-panic --data a=fixture-deny
+request 'an ordinary request after a panic' '' '' 200 '/page?q=hello'
 stop_nginx
 use_module "$SHIPPED_SO"
 

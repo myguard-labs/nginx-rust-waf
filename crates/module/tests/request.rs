@@ -14,7 +14,7 @@ mod request_line;
 use std::sync::Arc;
 
 use answer::{Answer, MAX_ADDRESS};
-use event::{Escaped, Line, Refusal, Unanswered, is_body_error};
+use event::{Escaped, Line, Refusal, is_body_error};
 use request_line::RequestLine;
 use waf_engine::program::Program;
 use waf_engine::request::Head;
@@ -144,11 +144,6 @@ fn a_refusal_has_the_status_and_the_rule() {
     assert_eq!(
         line.to_string(),
         r#"refused with status 403 [rule "7"] [redirect not sent "why"] [uri "/?a=\"\r\nx"]"#
-    );
-    let line = Unanswered { rule: 0, uri };
-    assert_eq!(
-        line.to_string(),
-        r#"not refused: the rule is in phase 2 [rule "0"] [uri "/?a=\"\r\nx"]"#
     );
 }
 

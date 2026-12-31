@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Thijs Eilander
 // SPDX-License-Identifier: BSD-2-Clause
 
-//! Runs the rules on live requests. A decision of phase 1 ends the request with its status,
+//! Runs the rules on live requests. A decision ends the request with its status,
 //! before a content handler or a backend sees it. A failure here never does: nginx goes on
-//! with the request. For now a decision of phase 2 is only logged.
+//! with the request.
 //!
 //! The handler is in the preaccess phase. In the access phase, `satisfy any` lets another
 //! module end the phase before this one runs. It has nginx read the whole body first, and
@@ -32,7 +32,7 @@ use waf_engine::transaction::{Decision, Engine, Event, Transaction};
 use crate::answer::Answer;
 use crate::body::{self, Body};
 use crate::conf::{Location, Switch};
-use crate::event::{Line, Refusal, Unanswered, is_body_error};
+use crate::event::{Line, Refusal, is_body_error};
 use crate::fail::forced;
 use crate::limit;
 use crate::request::{waf_body, waf_body_for_put, waf_chunked, waf_variable};
@@ -75,12 +75,15 @@ pub unsafe extern "C" fn preaccess(r: *mut ngx_http_request_t) -> ngx_int_t {
 ///
 /// For nginx, which passes the live request of [`preaccess`].
 unsafe extern "C" fn body_ready(r: *mut ngx_http_request_t) {
-    // SAFETY: the request is live. The phases go on where they were, so with `preaccess`,
-    // which has nothing to do the second time. They can end the request: nothing touches it
-    // after them.
+    // SAFETY: the request is live. Preaccess releases its reference even when this callback
+    // runs inline. Here nginx either finalizes the response or resumes the phases at
+    // preaccess, which has nothing to do a second time. Neither path uses the request again.
     unsafe {
         let done = contained(|| finish(r));
-        log_failure(r, done);
+        if let Some(Some(status)) = log_failure(r, done) {
+            ngx_http_finalize_request(r, status);
+            return;
+        }
         (*r).write_event_handler = Some(ngx_http_core_run_phases);
         ngx_http_core_run_phases(r);
     }
@@ -193,7 +196,10 @@ unsafe fn start(r: *mut ngx_http_request_t) -> Result<Next, &'static str> {
     // SAFETY: the request is live.
     if request.headers_in.content_length_n <= 0 && unsafe { waf_chunked(r) } == 0 {
         // Rules on the arguments of the query are in phase 2 as well.
-        inspection.phase_2(request, &Ok(Body::default()));
+        if let Some(decision) = inspection.phase_2(request, &Ok(Body::default())) {
+            // SAFETY: the request is live, and the reference to it is not used after this.
+            return unsafe { refuse(r, &decision) }.map(Next::Refuse);
+        }
         return Ok(Next::Phases);
     }
     // Now, because the rest of the body may never come.
@@ -302,7 +308,7 @@ unsafe fn new_location(
 /// # Safety
 ///
 /// The request is live, and [`start`] gave [`Next::Body`] for it.
-unsafe fn finish(r: *const ngx_http_request_t) -> Result<(), &'static str> {
+unsafe fn finish(r: *mut ngx_http_request_t) -> Result<Option<ngx_int_t>, &'static str> {
     // SAFETY: the request is live.
     let request = unsafe { &*r };
     // SAFETY: `start` has put it there, and nothing else has a reference to it. nginx clears
@@ -318,40 +324,50 @@ unsafe fn finish(r: *const ngx_http_request_t) -> Result<(), &'static str> {
         let target = RequestLine::new(request.request_line.as_bytes()).target;
         assert!(!target.starts_with(b"/body-panic"), "a panic for the test");
     }
-    // SAFETY: the request is live, and nginx does not run until this function is done.
-    let body = unsafe { body::read(request) };
-    if let Err(reason) = &body {
-        let text = format_args!("the body is not inspected: {reason}");
-        // SAFETY: the log of a live request.
-        unsafe { write(log_of(request), NGX_LOG_ERR, true, text) };
-    }
-    inspection.phase_2(request, &body);
-    Ok(())
+    let decision = {
+        // SAFETY: the request is live, and nginx does not run until this function is done.
+        let body = unsafe { body::read(request) };
+        if let Err(reason) = &body {
+            let text = format_args!("the body is not inspected: {reason}");
+            // SAFETY: the log of a live request.
+            unsafe { write(log_of(request), NGX_LOG_ERR, true, text) };
+        }
+        inspection.phase_2(request, &body)
+    };
+    // SAFETY: the request is live. The body and the reference to the request are no longer used.
+    decision
+        .as_ref()
+        .map(|decision| unsafe { refuse(r, decision) })
+        .transpose()
 }
 
 impl Inspection {
-    /// Runs phase 2, without a body when that could not be read, and logs the events.
-    fn phase_2(&mut self, request: &ngx_http_request_t, body: &Result<Body<'_>, &'static str>) {
+    /// Runs phase 2 and logs the events. An internal read failure reaches the rules as
+    /// incomplete input, but can never refuse the request.
+    fn phase_2(
+        &mut self,
+        request: &ngx_http_request_t,
+        body: &Result<Body<'_>, &'static str>,
+    ) -> Option<Decision> {
         let (bytes, cut): (&[u8], bool) = match body {
             Ok(body) => (&body.bytes, body.cut),
             Err(_) => (&[], false),
         };
-        if cut {
+        if cut || body.is_err() {
             self.transaction.body_cut();
         }
-        let decision = self.transaction.request_body(bytes).map(|d| d.id);
         // A body of no bytes that nginx has read still has a buffer, which marks its end. One
         // that nginx has thrown away has none.
         // SAFETY: the request is live.
         let read = !unsafe { waf_body(request) }.is_null();
-        let whole = body.is_ok() && !cut && (read || !has_body(request));
-        self.log(request, whole);
-        if let Some(rule) = decision {
-            let uri = RequestLine::new(request.request_line.as_bytes()).target;
-            let line = Unanswered { rule, uri };
-            // SAFETY: the log of a live request.
-            unsafe { write(log_of(request), NGX_LOG_WARN, false, format_args!("{line}")) };
-        }
+        let can_refuse = body.is_ok() && (read || !has_body(request));
+        let decision = self
+            .transaction
+            .request_body(bytes)
+            .filter(|_| can_refuse)
+            .cloned();
+        self.log(request, can_refuse && !cut);
+        decision
     }
 
     /// Logs the events that are not in the log yet. `whole` is whether the engine has the

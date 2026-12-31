@@ -172,9 +172,9 @@ logs `waf: not inspected: <reason>` at level `error`.
 
 ### Refused requests
 
-With `SecRuleEngine On` a decision of a phase 1 rule ends the original request
-before its content handler or upstream runs, and the module skips reading its
-body for inspection. A denial defaults to 403. The module gives nginx the
+With `SecRuleEngine On` a decision in either request phase ends the original
+request before its content handler or upstream runs. A phase 1 decision skips
+reading the body for inspection. A denial defaults to 403. The module gives nginx the
 status and nginx serves its own error page or the configured `error_page`. If
 the configured error page proxies the request, that upstream receives it
 without another inspection. A status below 300 becomes 403, except 201 and 204.
@@ -198,10 +198,6 @@ waf: refused with status 403 [rule "942100"] [uri "/page?q=..."]
 It counts for the limit of lines in a second like the lines of matching rules, so
 under a flood some are left out; an access log has the status of every request.
 
-A decision of phase 2 refuses nothing yet. The request is served and the log says
-`waf: not refused: the rule is in phase 2 [rule "..."] [uri "..."]`. As with every
-decision, the rules after it did not run.
-
 ### Request bodies
 
 The whole body is read before `allow`, `deny` or `auth_request` decide, up to
@@ -218,10 +214,13 @@ is a body inspected of which nginx has only a part, because a location with `waf
 
 For a `PUT` in a location without a handler like `proxy_pass`, nginx always puts the body
 in a temporary file, because the dav module needs that. A body in a temporary file is read
-from that file. When it cannot be read, the request goes on, the rules of phase 2
-run without the body and the log says `waf: the body is not inspected: <reason>`. For
-a body that the rules did not get whole, rules that read nothing but the error of the
-body are not logged.
+from that file. When the module cannot read or copy it, the request goes on. Phase 2
+rules see an empty body with `INBOUND_DATA_ERROR` set, and the log says
+`waf: the body is not inspected: <reason>`. nginx handles client disconnects and errors
+that prevent the body read from completing. When the module deliberately inspects only
+the first 13107200 bytes, rules can refuse on `INBOUND_DATA_ERROR`, as rule 200104 does.
+For a body that the rules did not get whole, rules that read nothing but the parser error
+are omitted from the log.
 
 The limits, as in libmodsecurity 3.0.19 with its recommended configuration:
 
@@ -364,8 +363,8 @@ publishes no input.
 
 The engine loads SecLang configuration and evaluates it on one request at a time.
 The module gives it the request line, the headers and the body. The
-prototype covers request phases 1 and 2 and logs what rules match. This branch also
-refuses requests in phase 1. Response inspection is later work.
+prototype covers request phases 1 and 2, logs what rules match, and can refuse requests
+in either phase. Response inspection is later work.
 
 The prototype will compare request-side CRS results with libmodsecurity and
 account for each skipped case. It fails open: a rule chain with an unsupported item
