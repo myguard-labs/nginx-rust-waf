@@ -141,48 +141,59 @@ pub fn prefilter(on: &dyn Operator, off: &dyn Operator, values: &[&[u8]]) -> Res
 const FIRST: usize = 64 << 10;
 const LAST: usize = 1 << 20;
 /// How far above "double the value, double the time" a size may be, counted
-/// from the smallest one. A square is 4 times too high after two doublings.
+/// from the smallest one. A square is 4 times too high at 4 times the size.
 const SLACK: f64 = 2.5;
 /// One call longer than this fails at once.
 const TOO_LONG: Duration = Duration::from_secs(5);
 
-/// The best mean time of one call over a few samples.
-fn time(operator: &dyn Operator, value: &[u8]) -> Result<f64, String> {
+/// The time of `calls` calls on `value`.
+fn window(operator: &dyn Operator, value: &[u8], calls: usize) -> Result<Duration, String> {
     let mut captures = Captures::new();
-    let mut best = f64::MAX;
-    for _ in 0..5 {
-        let start = Instant::now();
-        let mut calls = 0;
-        while calls == 0 || start.elapsed() < Duration::from_millis(2) {
-            let one = Instant::now();
-            black_box(operator.call(black_box(value), &mut captures));
-            calls += 1;
-            if one.elapsed() > TOO_LONG {
-                return Err(format!("{} bytes take {:?}", value.len(), one.elapsed()));
-            }
+    let start = Instant::now();
+    let mut last = start;
+    for _ in 0..calls {
+        black_box(operator.call(black_box(value), &mut captures));
+        let now = Instant::now();
+        if now - last > TOO_LONG {
+            return Err(format!("{} bytes take {:?}", value.len(), now - last));
         }
-        best = best.min(start.elapsed().as_secs_f64() / f64::from(calls));
+        last = now;
     }
-    Ok(best)
+    Ok(last - start)
+}
+
+/// How many times as long `large` takes as the same number of bytes in pieces of
+/// `small`. Both windows are equally long for an operator that is linear, and they
+/// alternate, so that a busy host slows both.
+fn ratio(operator: &dyn Operator, small: &[u8], large: &[u8]) -> Result<f64, String> {
+    let factor = large.len() / small.len();
+    // Calls on `large` that fill a window the clock can measure.
+    let mut calls = 1;
+    while window(operator, large, calls)? < Duration::from_millis(2) && calls < 1 << 16 {
+        calls *= 2;
+    }
+    let mut best = [Duration::MAX; 2];
+    for _ in 0..5 {
+        best[0] = best[0].min(window(operator, small, calls * factor)?);
+        best[1] = best[1].min(window(operator, large, calls)?);
+    }
+    Ok(best[1].as_secs_f64() / best[0].as_secs_f64().max(1e-9))
 }
 
 /// The time for `unit` repeated grows with the length, not with its square.
 pub fn scaling(operator: &dyn Operator, unit: &[u8]) -> Result<(), String> {
     let value: Vec<u8> = unit.iter().copied().cycle().take(LAST).collect();
-    let first = time(operator, &value[..FIRST])?;
-    let mut size = FIRST * 2;
-    let mut factor = 2.0;
+    let mut size = FIRST * 4;
     while size <= LAST {
-        let took = time(operator, &value[..size])?;
-        if took > first * factor * SLACK {
+        let took = ratio(operator, &value[..FIRST], &value[..size])?;
+        if took > SLACK {
             return Err(format!(
                 "{}: {size} bytes take {:.1} times as long as {FIRST}",
                 show(unit),
-                took / first
+                took * (size / FIRST) as f64
             ));
         }
-        size *= 2;
-        factor *= 2.0;
+        size *= 4;
     }
     Ok(())
 }

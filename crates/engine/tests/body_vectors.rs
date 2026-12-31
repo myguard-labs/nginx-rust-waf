@@ -39,7 +39,6 @@ fn multipart_vectors() {
 }
 
 #[test]
-#[ignore = "xml parser not implemented"]
 fn xml_vectors() {
     run("xml", adapters::xml);
 }
@@ -89,7 +88,7 @@ fn every_vector_is_read() {
 #[test]
 fn every_known_difference_names_a_case() {
     let known = known_list();
-    assert_eq!(known.len(), 21);
+    assert_eq!(known.len(), 50);
     for entry in known {
         let kind = entry.file.strip_suffix(".tv").expect("a .tv file");
         assert!(
@@ -282,10 +281,19 @@ fn a_changed_vector_is_noticed() {
 /// the change the entry asks for.
 fn differing(reference: &Outcome, entry: &Known) -> Outcome {
     let mut out = reference.clone();
-    match entry.must[0].as_str() {
-        "flags" => out.flags.push(("ARGUMENTS_LIMIT".into(), b"1".to_vec())),
-        "error" => out.error = !out.error,
-        other => panic!("no fake for {other}"),
+    for field in &entry.must {
+        match field.as_str() {
+            "flags" => out.flags.push(("ARGUMENTS_LIMIT".into(), b"1".to_vec())),
+            "error" => out.error = !out.error,
+            "error_msg" => out.error_msg.insert(0, b'?'),
+            "args" => out.args.push((b"?".to_vec(), b"?".to_vec())),
+            "args_combined_size" => {
+                out.args_combined_size = Some(out.args_combined_size.map_or(0, |n| n + 1));
+            }
+            "xml_text" => out.xml_text.push(b"?".to_vec()),
+            "xml_attrs" => out.xml_attrs.push(b"?".to_vec()),
+            other => panic!("no fake for {other}"),
+        }
     }
     out
 }
@@ -300,14 +308,15 @@ fn known_differences_cannot_go_stale() {
         let cases = load(kind);
         let case = cases.iter().find(|v| v.name == entry.case).expect("a case");
         let stale = judge(&case.expected, &case.expected, Some(entry));
-        assert_eq!(stale.len(), 1, "{stale:?}");
-        assert!(stale[0].ends_with("but does not differ"), "{stale:?}");
+        assert_eq!(stale.len(), entry.must.len(), "{stale:?}");
+        let listed = |line: &String| line.ends_with("but does not differ");
+        assert!(stale.iter().all(listed), "{stale:?}");
         let mut got = differing(&case.expected, entry);
         assert_eq!(
             judge(&case.expected, &got, Some(entry)),
             Vec::<String>::new()
         );
-        assert_eq!(judge(&case.expected, &got, None).len(), 1);
+        assert_eq!(judge(&case.expected, &got, None).len(), entry.must.len());
         got.url_error = !got.url_error;
         assert_eq!(judge(&case.expected, &got, Some(entry)).len(), 1);
     }

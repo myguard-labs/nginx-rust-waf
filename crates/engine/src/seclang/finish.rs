@@ -15,7 +15,7 @@ use super::rules::{
     Text,
 };
 use super::support::{Name, Var};
-use super::target::Pieces;
+use super::target::{Pieces, literal_text};
 use super::{Loaded, target};
 
 /// Finds links by id, tag or message. Every list is sorted, and so is every answer.
@@ -79,6 +79,13 @@ impl Lookup {
 fn find_text(builder: &Builder<'_, '_>, text: &[u8]) -> Option<Id<Text>> {
     use super::rules::Part;
     let mut parts = Vec::new();
+    // As `Builder::text` stores it.
+    if let Some(text) = literal_text(text) {
+        if !text.is_empty() {
+            parts.push(Part::Literal(builder.strings.find(&text)?));
+        }
+        return builder.texts.find(&parts);
+    }
     for piece in Pieces::new(text) {
         parts.push(match piece {
             target::Piece::Literal(text) => Part::Literal(builder.strings.find(text)?),

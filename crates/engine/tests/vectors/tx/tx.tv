@@ -1,0 +1,4990 @@
+# libmodsecurity 3.0.19, TX after setvar and capture. Written by generate.py.
+case
+head 
+var tx.a=+5
+var TX.A=+5
+var tx.a=-3
+is a [7]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a
+var tx.b=+abc
+var tx.c=-abc
+is a [1]
+is b [0]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=abc
+var tx.a=+1
+var tx.b=12abc
+var tx.b=+1
+is a [1]
+is b [13]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a= -7x
+var tx.a=+1
+var tx.b=+ 9
+var tx.c=+-4
+var tx.d_=--4
+is a [-6]
+is b [9]
+is c [-4]
+no 0
+no 1
+no 2
+no 3
+is d_ [4]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=99999999999
+var tx.a=+1
+var tx.b=2147483648
+var tx.b=-1
+var tx.c=+99999999999
+var tx.d_=-2147483648
+var tx.d_=+1
+is a [1]
+is b [-1]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=2147483646
+var tx.a=+1
+var tx.b=0x1A
+var tx.b=+1
+is a [2147483647]
+is b [1]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=%{tx.nothing}
+var tx.b=+%{tx.nothing}
+var tx.c=x%{REQUEST_HEADERS.none}y
+is a []
+is b [0]
+is c [xy]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 41
+var tx.a=%{REQUEST_HEADERS.x-a}
+var tx.a=+%{REQUEST_HEADERS.X-A}
+var tx.b=%{tx.A}/%{tx.a}
+is a [82]
+is b [82/82]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=5
+var !tx.A
+var tx.b=%{tx.a}
+var tx.a=+2
+var !tx.c
+is a [2]
+is b []
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=1
+var tx.d_%{tx.a}=7
+var tx.D_%{tx.a}=+1
+var !tx.d_%{tx.a}
+var tx.d_%{tx.a}=+2
+var tx.d_%{tx.none}=3
+is a [1]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [3]
+is d_1 [2]
+no d_5
+no d_-3
+case
+head 
+var tx.a=long long long long long long long long long long long long 
+var tx.b=%{tx.a}%{tx.a}
+var tx.a=1
+var tx.a=other other other other other other other other other 
+is a [other other other other other other other other other ]
+is b [long long long long long long long long long long long long long long long long long long long long long long long long ]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+rx (a+)(b)?
+var tx.a=%{tx.1}
+is a [aa]
+no b
+no c
+is 0 [aab]
+is 1 [aa]
+is 2 [b]
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aac
+var tx.1=old
+var tx.2=older
+rx (a+)(b)?(c)
+var tx.a=%{tx.2}
+is a [older]
+no b
+no c
+is 0 [aac]
+is 1 [aa]
+is 2 [older]
+is 3 [c]
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.1=old
+rx (x)|(y)
+no a
+no b
+no c
+is 0 [y]
+is 1 [old]
+is 2 [y]
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head zzz
+var tx.0=old
+rx (a)
+no a
+no b
+no c
+is 0 [old]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-7777777777777777777777777777777777777777
+rx ^(\d+)-(\d+)?
+var tx.2=+1
+var tx.0=+1
+no a
+no b
+no c
+is 0 [13]
+is 1 [12]
+is 2 [1]
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+rx (a*)(b*)
+rx (a{3})
+no a
+no b
+no c
+is 0 [aaa]
+is 1 [aaa]
+is 2 []
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+rx (b+)(a)?
+rx ^(\d+)-(\d+)?
+var !tx.c
+var tx.b=-1000
+var tx.0
+var tx.c=+-3
+no a
+is b [-1000]
+is c [-3]
+is 0 [1]
+is 1 [12]
+is 2 [34]
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.c=+99999999999
+rx ^(\d+)-(\d+)?
+var !tx.a
+rx ^(\d+)-(\d+)?
+var tx.a=+5
+var tx.c=+1
+var tx.a
+var tx.c=+99999999999
+is a [1]
+no b
+is c [1]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+rx ^(\d+)-(\d+)?
+var tx.b=--3
+var !tx.d_%{tx.a}
+var tx.a
+var tx.0=-%{tx.0}
+var tx.d_%{tx.a}=+abc
+is a [1]
+is b [3]
+no c
+is 0 [0]
+no 1
+no 2
+no 3
+no d_
+is d_1 [0]
+no d_5
+no d_-3
+case
+head -2
+var tx.a=+1
+var tx.a=%{tx.1}
+is a []
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.b=%{tx.c}
+var tx.b=+5
+var tx.b=-2147483648
+var tx.a=+5
+is a [5]
+is b [5]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.1=+%{tx.0}
+var tx.c=+abc
+var tx.a=+abc
+var tx.1=5
+is a [0]
+no b
+is c [0]
+no 0
+is 1 [5]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.b
+var !tx.c
+rx (b+)(a)?
+var tx.1=+%{REQUEST_HEADERS.x-a}
+var tx.c=v%{tx.b}
+var tx.a=+%{tx.a}
+var tx.b=+%{tx.0}
+is a [0]
+is b [1]
+is c [v1]
+no 0
+is 1 [-2]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var !tx.0
+var tx.1
+var tx.b=abc
+var tx.b=+abc
+var tx.b=+1
+var tx.a=+1
+var tx.1=-%{tx.c}
+var tx.1=+99999999999
+var tx.a=%{REQUEST_HEADERS.x-a}
+var tx.0=+abc
+is a [5]
+is b [1]
+no c
+is 0 [0]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.b=+-3
+var tx.b
+var tx.d_%{tx.a}=1
+var tx.b=-1
+var tx.c
+var tx.c=+%{tx.a}
+var tx.1=-5
+var tx.b=-1
+no a
+is b [-1]
+is c [1]
+no 0
+is 1 [-5]
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var !tx.d_%{tx.a}
+var tx.b=+99999999999
+no a
+is b [0]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.d_%{tx.a}
+var tx.d_%{tx.a}=-%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=1000000
+var tx.0=+%{tx.c}
+var tx.a=+-3
+is a [-3]
+no b
+no c
+is 0 [0]
+no 1
+no 2
+no 3
+is d_ [1000000]
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.b=-99999999999
+rx a(b)
+var tx.d_%{tx.a}=1000000
+var tx.b=-abc
+rx (a+)(b)?(c*)
+var tx.a=+99999999999
+var tx.b=+5
+var tx.b
+var tx.a=+-3
+is a [-3]
+is b [1]
+no c
+is 0 [abc]
+is 1 [a]
+is 2 [b]
+is 3 [c]
+is d_ [1000000]
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.0=+abc
+var tx.0=1
+var tx.b=-3
+var tx.a=+-3
+var tx.1=+1000
+var !tx.1
+var tx.b=%{tx.c}-%{REQUEST_HEADERS.x-a}
+var tx.1=+abc
+var tx.b=-1000
+is a [-3]
+is b [-1000]
+no c
+is 0 [1]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.1=abc
+var !tx.b
+var tx.1=--3
+var tx.0=+99999999999
+var tx.0=--3
+var tx.a=+%{tx.a}
+rx (b+)(a)?
+var tx.d_%{tx.a}=-%{tx.1}
+var tx.1=-%{tx.none}
+is a [0]
+no b
+no c
+is 0 [3]
+is 1 [3]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.b=--3
+var tx.b=abc
+rx a(b)
+var tx.c=+%{REQUEST_HEADERS.x-a}
+var tx.1=+1
+rx a(b)
+no a
+is b [abc]
+is c [0]
+is 0 [ab]
+is 1 [b]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.d_%{tx.a}=-5
+var tx.b=-%{tx.none}
+var tx.a=+99999999999
+var tx.b=-%{tx.b}
+var !tx.b
+var tx.a=-1000
+var tx.d_%{tx.a}
+is a [-1000]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [-5]
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.d_%{tx.a}=-%{tx.a}
+var tx.b=+%{tx.b}
+var tx.b=+99999999999
+no a
+is b [0]
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.1=+abc
+var tx.b=-%{tx.1}
+var tx.b=1000000
+var tx.c
+no a
+is b [1000000]
+is c [1]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=-1
+var tx.a
+var tx.a=+1
+var tx.a=-99999999999
+var tx.d_%{tx.a}=-%{REQUEST_HEADERS.x-a}
+is a [2]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.b=+1
+var tx.c=99999999999
+no a
+is b [1]
+is c [99999999999]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var !tx.b
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.1=1
+var tx.b=-%{REQUEST_HEADERS.x-a}
+no a
+is b [0]
+no c
+no 0
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.d_%{tx.a}=+1000
+var tx.a=%{tx.b}-%{REQUEST_HEADERS.x-a}
+var tx.b=-%{tx.none}
+var tx.c=+abc
+is a [-]
+is b [0]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+is d_ [1000]
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.1=+5
+var tx.c=-5
+var tx.d_%{tx.a}=%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=-5
+var tx.a=+%{tx.b}
+var tx.b=+99999999999
+var tx.b=-99999999999
+is a [0]
+is b [0]
+is c [-5]
+no 0
+is 1 [5]
+no 2
+no 3
+is d_ [-7]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.b=+5
+var tx.a=+-3
+var tx.c=-abc
+var tx.a=+%{REQUEST_HEADERS.x-a}
+is a [9]
+is b [5]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.b
+var tx.b=1
+var tx.a=1000000
+is a [1000000]
+is b [1]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.0=0
+var tx.c=-1
+rx a(b)
+var tx.a=+abc
+var tx.0
+var tx.d_%{tx.a}=+1
+is a [0]
+no b
+is c [-1]
+is 0 [1]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.a=-99999999999
+var tx.b=-1000
+rx (\d+)
+var tx.a=-99999999999
+var tx.b=+1
+var tx.c=+1
+is a [0]
+is b [-999]
+is c [1]
+is 0 [12]
+is 1 [12]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.0=+-3
+rx a(b)
+var !tx.a
+var tx.b=-2147483648
+var tx.d_%{tx.a}=+5
+var tx.a=-%{REQUEST_HEADERS.x-a}
+var tx.a=+1000
+var tx.a=0
+var !tx.1
+var !tx.a
+no a
+is b [0]
+no c
+is 0 [ab]
+no 1
+no 2
+no 3
+is d_ [5]
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.0=+%{tx.0}
+var tx.b
+var tx.a=+99999999999
+var tx.c=+%{tx.b}
+var tx.1
+var tx.a=+abc
+var tx.c=+1
+var tx.a=-5
+is a [-5]
+is b [1]
+is c [2]
+is 0 [0]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.d_%{tx.a}
+var tx.a=-99999999999
+var tx.c=+99999999999
+var tx.b=+-3
+var tx.c=+99999999999
+is a [0]
+is b [-3]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.a=0
+var tx.0=+1000
+rx ^(\d+)-(\d+)?
+var tx.c=+%{tx.none}
+var tx.a=%{tx.a}
+var tx.c=+%{tx.c}
+var tx.b=-5
+var tx.c=+%{REQUEST_HEADERS.x-a}
+var tx.a=+99999999999
+is a [0]
+is b [-5]
+is c [-2]
+is 0 [1000]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.1=-5
+var !tx.a
+var !tx.d_%{tx.a}
+var tx.d_%{tx.a}=1
+var tx.c
+rx (b+)(a)?
+rx (x)|(y)
+var tx.b=-abc
+no a
+is b [0]
+is c [1]
+is 0 [b]
+is 1 [b]
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var !tx.a
+rx (a+)(b)?(c*)
+var tx.a=+%{tx.a}
+var tx.c=+%{tx.a}
+var tx.0
+var !tx.d_%{tx.a}
+var tx.d_%{tx.a}=+1
+rx a(b)
+var tx.b=+%{tx.none}
+is a [0]
+is b [0]
+is c [0]
+is 0 [ab]
+is 1 [b]
+is 2 [b]
+is 3 []
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.a=+99999999999
+var tx.c=+1
+var tx.1=+%{REQUEST_HEADERS.x-a}
+var tx.c=-abc
+var tx.c=+%{tx.b}
+var tx.c=+%{REQUEST_HEADERS.x-a}
+var tx.b=-3
+var tx.a
+is a [1]
+is b [-3]
+is c [1]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.a=+%{REQUEST_HEADERS.x-a}
+var tx.a=+99999999999
+var tx.1=-%{tx.a}
+is a [12]
+no b
+no c
+no 0
+is 1 [-12]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=+-3
+var tx.1= 12
+var tx.c=+%{tx.a}
+var tx.1
+var tx.0=12abc
+var tx.a=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+var tx.1=-1
+var tx.a=-5
+var !tx.1
+var tx.a=-abc
+is a [-5]
+no b
+is c [-3]
+is 0 [12abc]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.1
+var tx.1=%{tx.b}
+var tx.b=-5
+var tx.a=%{tx.c}x
+var tx.c=-%{tx.a}
+is a [x]
+is b [-5]
+is c [0]
+no 0
+is 1 []
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=+1000
+var tx.d_%{tx.a}=+abc
+var tx.1=-1
+var tx.a=+%{tx.b}
+var tx.a=+-3
+var tx.d_%{tx.a}
+var tx.0=-5
+var !tx.a
+var tx.b=%{REQUEST_HEADERS.x-a}
+var tx.b=0
+no a
+is b [0]
+no c
+is 0 [-5]
+is 1 [-1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.d_%{tx.a}=%{tx.c}
+var tx.b=+1000
+var !tx.d_%{tx.a}
+var tx.d_%{tx.a}=+5
+var tx.c=-%{REQUEST_HEADERS.x-a}
+var tx.b=-abc
+var tx.1=-abc
+var tx.a=%{tx.b}-%{REQUEST_HEADERS.x-a}
+var tx.c=+99999999999
+var tx.b
+is a [1000-5]
+is b [1]
+is c [-5]
+no 0
+is 1 [0]
+no 2
+no 3
+is d_ [5]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.0=+%{REQUEST_HEADERS.x-a}
+var tx.0=+%{tx.a}
+var tx.c=+1
+var tx.1
+var tx.a
+var tx.d_%{tx.a}
+var tx.1=v%{tx.c}
+var tx.b=+5
+var tx.b=+%{tx.1}
+is a [1]
+is b [5]
+is c [1]
+is 0 [0]
+is 1 [v1]
+no 2
+no 3
+no d_
+is d_1 [1]
+no d_5
+no d_-3
+case
+head abc123
+var tx.1=+abc
+var tx.c
+no a
+no b
+is c [1]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=+5
+var tx.b=v%{tx.1}
+var !tx.d_%{tx.a}
+rx (b+)(a)?
+var tx.c=+abc
+var tx.a=+5
+var tx.a=+-3
+var tx.a=%{REQUEST_HEADERS.x-a}
+is a []
+is b [v]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.c=+1
+var tx.b=%{tx.none}x
+no a
+is b [x]
+is c [1]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.1=-99999999999
+var tx.a=-1000
+var tx.b=%{tx.0}x
+var tx.c=+%{tx.b}
+var tx.a=+1
+rx (b+)(a)?
+is a [-999]
+is b [x]
+is c [0]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=-99999999999
+var tx.d_%{tx.a}=-abc
+var tx.b=+-3
+var tx.d_%{tx.a}=+5
+var tx.b=+1
+var tx.b=+99999999999
+var tx.b=+1
+var !tx.b
+var tx.1=%{tx.none}x
+is a [0]
+no b
+no c
+no 0
+is 1 [x]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.d_%{tx.a}=abc
+var tx.0
+var tx.c
+var tx.b=+1
+rx (a+)(b)?(c*)
+var tx.a=v%{tx.1}
+is a [v]
+is b [1]
+is c [1]
+is 0 [1]
+no 1
+no 2
+no 3
+is d_ [abc]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.c=-1
+var tx.1=+abc
+var tx.1=+%{tx.c}
+no a
+no b
+is c [-1]
+no 0
+is 1 [-1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+rx (\d+)
+var tx.1=+%{REQUEST_HEADERS.x-a}
+var tx.0=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=%{tx.a}
+var tx.0=+%{REQUEST_HEADERS.x-a}
+no a
+no b
+no c
+is 0 [0]
+is 1 [0]
+no 2
+no 3
+is d_ []
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.0=%{tx.b}
+var tx.b=-1
+var tx.c=+%{tx.c}
+var tx.1=-5
+var tx.b=+abc
+rx (b+)(a)?
+var tx.1
+var tx.a=-%{tx.a}
+is a [0]
+is b [-1]
+is c [0]
+is 0 []
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+rx (\d+)
+var tx.0=+1000
+no a
+no b
+no c
+is 0 [1123]
+is 1 [123]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.a=+7
+var tx.0=0
+var !tx.1
+var tx.b
+var tx.b=+99999999999
+is a [7]
+is b [1]
+no c
+is 0 [0]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=--3
+var tx.c=+%{REQUEST_HEADERS.x-a}
+var tx.b=+abc
+var !tx.a
+no a
+is b [3]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.a=+%{tx.c}
+var tx.b=-1
+var tx.c=-abc
+var tx.b=+5
+rx (b+)(a)?
+var tx.d_%{tx.a}=+99999999999
+var tx.a=%{tx.none}
+var tx.a=+5
+var tx.a=+5
+var !tx.0
+is a [10]
+is b [4]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.c=-1000
+var tx.a=-%{tx.a}
+var tx.1=+1
+var tx.d_%{tx.a}=+%{tx.0}
+var tx.c
+var tx.b=v%{tx.a}
+rx ^(\d+)-(\d+)?
+var tx.1=+-3
+rx (b+)(a)?
+var tx.1=+%{tx.b}
+is a [0]
+is b [v0]
+is c [1]
+no 0
+is 1 [-2]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=-%{REQUEST_HEADERS.x-a}
+var !tx.b
+is a [0]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.b=-abc
+var tx.1=-99999999999
+var tx.a
+var tx.0=+5
+is a [1]
+is b [0]
+no c
+is 0 [5]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.a=-%{REQUEST_HEADERS.x-a}
+var tx.b=-1000
+var !tx.c
+rx (b+)(a)?
+var !tx.b
+var tx.1=+1000
+var !tx.c
+var tx.b=+%{tx.c}
+var tx.a=-2147483648
+var tx.b=+1000
+is a [0]
+is b [1000]
+no c
+is 0 [b]
+is 1 [1000]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.1=+99999999999
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.1=-5
+var tx.0=-%{tx.b}
+var tx.d_%{tx.a}=+1000
+rx a(b)
+no a
+is b [5]
+no c
+is 0 [-5]
+is 1 [-5]
+no 2
+no 3
+is d_ [1000]
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.c=+%{tx.c}
+var tx.b=+5
+no a
+is b [5]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.1=1000000
+var tx.a=+7
+var !tx.d_%{tx.a}
+var tx.d_%{tx.a}=-%{REQUEST_HEADERS.x-a}
+is a [7]
+no b
+no c
+no 0
+is 1 [1000000]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.c=%{REQUEST_HEADERS.x-a}
+var tx.1=+%{REQUEST_HEADERS.x-a}
+var tx.1=+%{tx.none}
+var tx.d_%{tx.a}=-%{tx.a}
+var tx.a=-5
+var tx.a
+var tx.0=+99999999999
+is a [1]
+no b
+is c [-2]
+is 0 [0]
+is 1 [-2]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.a=+abc
+var tx.0=99999999999
+var tx.b=abc
+var tx.a=+7
+var tx.d_%{tx.a}=-2147483648
+var !tx.1
+is a [7]
+is b [abc]
+no c
+is 0 [99999999999]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=-1
+var tx.b=+%{REQUEST_HEADERS.x-a}
+rx (b+)(a)?
+var tx.1=-%{tx.1}
+var !tx.a
+var tx.d_%{tx.a}=+5
+var !tx.a
+var tx.b
+no a
+is b [1]
+no c
+no 0
+is 1 [0]
+no 2
+no 3
+is d_ [5]
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.c=+5
+var tx.c=-1000
+var tx.a=--3
+var tx.d_%{tx.a}=1
+var tx.1=+%{REQUEST_HEADERS.x-a}
+is a [3]
+no b
+is c [-995]
+no 0
+is 1 [-2]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var !tx.a
+var !tx.d_%{tx.a}
+var tx.a=-%{tx.none}
+var tx.0
+is a [0]
+no b
+no c
+is 0 [1]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.c=-1
+var tx.a
+var tx.a=--3
+var tx.a=%{tx.a}
+var tx.c=%{REQUEST_HEADERS.x-a}
+is a [4]
+no b
+is c []
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.c=+5
+var tx.1=-%{tx.none}
+var tx.a
+var tx.d_%{tx.a}=+%{tx.b}
+var tx.a=--3
+var tx.b=+abc
+is a [4]
+is b [0]
+is c [5]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+is d_1 [0]
+no d_5
+no d_-3
+case
+head 12-34
+var tx.b=%{tx.0}
+rx ^(\d+)-(\d+)?
+var tx.a=+%{tx.b}
+var tx.a=+%{tx.none}
+is a [0]
+is b []
+no c
+is 0 [12-34]
+is 1 [12]
+is 2 [34]
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.d_%{tx.a}=+%{tx.c}
+var tx.0=-99999999999
+var tx.1=+%{tx.none}
+var tx.a
+var tx.a=%{tx.a}x
+var tx.b=+5
+var tx.0=+-3
+is a [1x]
+is b [5]
+no c
+is 0 [-3]
+is 1 [0]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head y
+var !tx.c
+var tx.d_%{tx.a}=1000000
+var tx.a=+abc
+var tx.d_%{tx.a}
+var tx.0=%{tx.0}
+is a [0]
+no b
+no c
+is 0 []
+no 1
+no 2
+no 3
+is d_ [1000000]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.0=+5
+var !tx.a
+var tx.c=%{tx.0}-%{REQUEST_HEADERS.x-a}
+var tx.c=+1
+var tx.b=-5
+var tx.d_%{tx.a}=%{REQUEST_HEADERS.x-a}
+var !tx.d_%{tx.a}
+rx ^(\d+)-(\d+)?
+var tx.d_%{tx.a}=-abc
+no a
+is b [-5]
+is c [6]
+is 0 [5]
+no 1
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.b=-5
+var tx.0=+1
+var tx.a=+1
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.0=+1
+var tx.b=+5
+var tx.1=-%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=%{REQUEST_HEADERS.x-a}
+var !tx.a
+var tx.0=+%{tx.a}
+no a
+is b [5]
+no c
+is 0 [2]
+is 1 [-5]
+no 2
+no 3
+no d_
+is d_1 [5]
+no d_5
+no d_-3
+case
+head aab
+var tx.1=1
+var tx.a=1000000
+var tx.a=%{REQUEST_HEADERS.x-a}
+var !tx.a
+var tx.a=+99999999999
+var tx.0=12abc
+var tx.a=+%{tx.a}
+is a [0]
+no b
+no c
+is 0 [12abc]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.a=+-3
+var tx.d_%{tx.a}=%{tx.0}x
+is a [-3]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+is d_-3 [x]
+case
+head -2
+var !tx.a
+var tx.1=--3
+var tx.0=-%{tx.1}
+var tx.0=12abc
+var tx.b=--3
+var tx.1=abc
+no a
+is b [3]
+no c
+is 0 [12abc]
+is 1 [abc]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.1=+%{tx.a}
+var tx.0=-%{tx.none}
+no a
+no b
+no c
+is 0 [0]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+rx a(b)
+var tx.d_%{tx.a}=%{tx.b}-%{REQUEST_HEADERS.x-a}
+no a
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [-y]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.0=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+var !tx.a
+var tx.c=+5
+var tx.d_%{tx.a}=99999999999
+rx (x)|(y)
+var tx.b=+abc
+var tx.b=+1
+var tx.a=+1000
+var tx.1=+%{tx.c}
+var tx.b=-5
+is a [1000]
+is b [-4]
+is c [5]
+is 0 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+is 1 [5]
+no 2
+no 3
+is d_ [99999999999]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.1=+5
+rx (x)|(y)
+var tx.d_%{tx.a}=-3
+var tx.a=+99999999999
+var tx.d_%{tx.a}
+var tx.d_%{tx.a}=+1000
+is a [0]
+no b
+no c
+no 0
+is 1 [5]
+no 2
+no 3
+is d_ [-3]
+no d_1
+no d_5
+no d_-3
+case
+head -2
+rx (\d+)
+var tx.d_%{tx.a}=-1000
+var tx.1=+1000
+var tx.a=%{tx.1}x
+var tx.b=-%{tx.a}
+var tx.b=%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=%{tx.b}
+is a [1002x]
+is b [-2]
+no c
+is 0 [2]
+is 1 [1002]
+no 2
+no 3
+is d_ [-1000]
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.d_%{tx.a}=%{tx.none}-%{REQUEST_HEADERS.x-a}
+rx (x)|(y)
+var tx.0=+1000
+var tx.1=-%{REQUEST_HEADERS.x-a}
+var tx.c=+1
+no a
+no b
+is c [1]
+is 0 [1000]
+is 1 [-5]
+no 2
+no 3
+is d_ [-5]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.a=+%{tx.1}
+var tx.b=%{tx.none}
+var tx.a=-abc
+is a [0]
+is b []
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+rx a(b)
+var tx.a=+99999999999
+var tx.c
+var tx.a=-3
+var tx.a=+%{tx.a}
+var tx.d_%{tx.a}=+%{tx.none}
+is a [-6]
+no b
+is c [1]
+is 0 [ab]
+is 1 [b]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+rx a(b)
+var tx.b=+1
+var !tx.0
+no a
+is b [1]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.0=+5
+var tx.c=-%{REQUEST_HEADERS.x-a}
+var tx.c=+-3
+var tx.a
+var tx.b=+%{tx.a}
+var tx.a=+abc
+var !tx.0
+var tx.a=-5
+var tx.b=-1
+var !tx.1
+is a [-4]
+is b [0]
+is c [-15]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.1=-%{tx.c}
+var tx.0=+%{tx.c}
+var tx.b
+var tx.b=+%{tx.none}
+var tx.c=+%{REQUEST_HEADERS.x-a}
+var tx.0
+var tx.d_%{tx.a}=+%{tx.a}
+var tx.a=--3
+is a [3]
+is b [1]
+is c [0]
+is 0 [1]
+is 1 [0]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var !tx.a
+var tx.b=+abc
+var tx.a=+5
+var tx.b=+-3
+var tx.d_%{tx.a}=+%{tx.b}
+is a [5]
+is b [-3]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+is d_5 [-3]
+no d_-3
+case
+head y
+rx (a+)(b)?(c*)
+var tx.a=+%{tx.b}
+var tx.d_%{tx.a}=-3
+var tx.c=1
+is a [0]
+no b
+is c [1]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.b=v%{tx.1}
+var tx.b=+5
+var tx.d_%{tx.a}=-3
+var tx.d_%{tx.a}=-%{tx.b}
+var tx.a
+var tx.c=-2147483648
+var tx.c=1
+is a [1]
+is b [5]
+is c [1]
+no 0
+no 1
+no 2
+no 3
+is d_ [-8]
+no d_1
+no d_5
+no d_-3
+case
+head -2
+rx (b+)(a)?
+var tx.1=-99999999999
+var tx.c=12abc
+no a
+no b
+is c [12abc]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.b=%{tx.1}
+var tx.a= 12
+var tx.b=--3
+var tx.d_%{tx.a}=+7
+is a [ 12]
+is b [3]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.0=+99999999999
+rx (a+)(b)?(c*)
+var !tx.c
+var !tx.0
+var tx.b=-99999999999
+var tx.a=+%{REQUEST_HEADERS.x-a}
+var tx.a
+var tx.a=%{tx.0}
+var !tx.0
+var tx.1
+is a []
+is b [0]
+no c
+no 0
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.b=+%{tx.none}
+var !tx.b
+var tx.a=-1000
+var tx.b=abc
+var tx.a=+99999999999
+is a [-1000]
+is b [abc]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.a=%{tx.c}-%{REQUEST_HEADERS.x-a}
+var tx.a=-1000
+var tx.a=-5
+var tx.a=%{tx.c}x
+var tx.b=+5
+var tx.c=-%{tx.a}
+var tx.1=+5
+var tx.b=+-3
+var tx.a=+abc
+var tx.a=-%{tx.none}
+is a [0]
+is b [2]
+is c [0]
+no 0
+is 1 [5]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=-1
+var tx.0=+%{REQUEST_HEADERS.x-a}
+var tx.b=99999999999
+var tx.1=1
+var tx.1
+var tx.b=-%{tx.0}
+rx (a+)(b)?(c*)
+var tx.0=+-3
+var tx.b=-1
+rx a(b)
+is a [-1]
+is b [-6]
+no c
+is 0 [2]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.c=+99999999999
+rx ^(\d+)-(\d+)?
+no a
+no b
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.0=+1
+var tx.d_%{tx.a}=+%{REQUEST_HEADERS.x-a}
+var !tx.1
+no a
+no b
+no c
+is 0 [1]
+no 1
+no 2
+no 3
+is d_ [5]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.a=1000000
+var tx.c=-%{tx.1}
+var tx.b
+var tx.a=-%{REQUEST_HEADERS.x-a}
+var tx.a=+99999999999
+var tx.d_%{tx.a}=%{tx.c}-%{REQUEST_HEADERS.x-a}
+var tx.1=+abc
+var tx.b=+%{tx.a}
+is a [999988]
+is b [999989]
+is c [0]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var !tx.d_%{tx.a}
+var tx.1=+abc
+no a
+no b
+no c
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a
+var tx.c=-abc
+var !tx.0
+is a [1]
+no b
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=v%{tx.0}
+var tx.a=-2147483648
+var tx.b=+1000
+var tx.0=+1
+is a [0]
+is b [1000]
+no c
+is 0 [1]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+rx ^(\d+)-(\d+)?
+var tx.b
+var tx.d_%{tx.a}=+%{tx.c}
+no a
+is b [1]
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.1
+var tx.1=v%{tx.0}
+var tx.b
+var tx.1
+var !tx.b
+var !tx.b
+var tx.c=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+var tx.0=1
+no a
+no b
+is c [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+is 0 [1]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+rx ^(\d+)-(\d+)?
+var tx.1=v%{tx.none}
+rx (a+)(b)?(c*)
+no a
+no b
+no c
+is 0 [aab]
+is 1 [aa]
+is 2 [b]
+is 3 []
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.d_%{tx.a}=+99999999999
+var tx.b=-5
+var tx.1=+1
+no a
+is b [-5]
+no c
+no 0
+is 1 [1]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.c=+-3
+var tx.a=+%{tx.c}
+is a [-3]
+no b
+is c [-3]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.a=+1000
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.b=-1000
+var tx.b=+99999999999
+var tx.d_%{tx.a}=+1
+is a [1000]
+is b [-988]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.c=%{tx.1}x
+var tx.d_%{tx.a}=+1
+var tx.0=+%{tx.0}
+no a
+no b
+is c [x]
+is 0 [0]
+no 1
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.d_%{tx.a}=+abc
+var tx.b=-1
+var tx.1=+5
+var tx.a
+var tx.1=+-3
+var tx.a=-abc
+rx (\d+)
+is a [1]
+is b [-1]
+no c
+no 0
+is 1 [2]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+rx ^(\d+)-(\d+)?
+var tx.b=-1000
+no a
+is b [-1000]
+no c
+is 0 [12-34]
+is 1 [12]
+is 2 [34]
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.a=+%{tx.1}
+var tx.b=-1000
+var tx.0=+1000
+var tx.a=+%{tx.c}
+var tx.d_%{tx.a}
+var tx.1
+var !tx.c
+var tx.d_%{tx.a}=+%{REQUEST_HEADERS.x-a}
+is a [0]
+is b [-1000]
+no c
+is 0 [1000]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.1=-%{REQUEST_HEADERS.x-a}
+var tx.c=+%{REQUEST_HEADERS.x-a}
+var tx.c
+var tx.c=+99999999999
+no a
+no b
+is c [1]
+no 0
+is 1 [-12]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.c=-5
+var tx.1=+%{tx.c}
+no a
+no b
+is c [-5]
+no 0
+is 1 [-5]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.b=-1
+var tx.a=+99999999999
+var tx.0=-1
+var tx.0=-99999999999
+var tx.b=+5
+var tx.a=%{tx.1}-%{REQUEST_HEADERS.x-a}
+is a [-12-34]
+is b [4]
+no c
+is 0 [-1]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+rx (b+)(a)?
+var tx.b=-1000
+var !tx.a
+var tx.0=+%{REQUEST_HEADERS.x-a}
+var tx.1=+1000
+no a
+is b [-1000]
+no c
+is 0 [0]
+is 1 [1000]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.0=--3
+var tx.1=-99999999999
+no a
+no b
+no c
+is 0 [3]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.d_%{tx.a}=+-3
+var tx.c=+99999999999
+var tx.a=+5
+var tx.0=+99999999999
+var tx.b=+%{REQUEST_HEADERS.x-a}
+rx ^(\d+)-(\d+)?
+is a [5]
+is b [0]
+is c [0]
+is 0 [0]
+no 1
+no 2
+no 3
+is d_ [-3]
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+rx (\d+)
+var tx.b=+5
+var tx.a=+-3
+var tx.0=-%{tx.b}
+rx (a+)(b)?(c*)
+rx (x)|(y)
+var tx.b=%{tx.0}
+is a [-3]
+is b [abc]
+no c
+is 0 [abc]
+is 1 [a]
+is 2 [b]
+is 3 [c]
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.c=+abc
+var tx.a=+1000
+var tx.1=v%{tx.0}
+rx a(b)
+var tx.a=+1
+var tx.a=+1000
+is a [2001]
+no b
+is c [0]
+no 0
+is 1 [v]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var !tx.a
+var tx.c=+5
+var tx.c=-99999999999
+var !tx.0
+no a
+no b
+is c [5]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.1=-5
+var tx.b=-99999999999
+var tx.c=+1000
+no a
+is b [0]
+is c [1000]
+no 0
+is 1 [-5]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.1=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=+99999999999
+var !tx.c
+rx a(b)
+rx (a+)(b)?(c*)
+var !tx.1
+var tx.a=+%{tx.none}
+var tx.1=%{tx.c}x
+is a [0]
+no b
+no c
+no 0
+is 1 [x]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.0=+1
+var tx.d_%{tx.a}=+%{tx.none}
+var tx.a=-99999999999
+var tx.b= 12
+is a [0]
+is b [ 12]
+no c
+is 0 [1]
+no 1
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.b=+-3
+var tx.b=-1000
+var tx.b=+99999999999
+var tx.0=+1000
+var tx.a=%{tx.1}
+is a []
+is b [-1003]
+no c
+is 0 [1000]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.a=-%{tx.none}
+var tx.b=+%{tx.c}
+var tx.b=+1000
+var tx.0=+99999999999
+is a [0]
+is b [1000]
+no c
+is 0 [0]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+rx ^(\d+)-(\d+)?
+var !tx.0
+var !tx.0
+rx ^(\d+)-(\d+)?
+no a
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+rx (\d+)
+var tx.0=-2147483648
+no a
+no b
+no c
+is 0 [12]
+is 1 [12]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.a=+abc
+var tx.d_%{tx.a}
+rx (a+)(b)?(c*)
+var tx.d_%{tx.a}=+5
+var tx.c=-2147483648
+var tx.b
+is a [0]
+is b [1]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.c
+var tx.d_%{tx.a}=+1
+var tx.a=-%{tx.1}
+var tx.1=+5
+var tx.b=+%{tx.none}
+var tx.0
+var tx.0=-%{REQUEST_HEADERS.x-a}
+rx (b+)(a)?
+var tx.a=--3
+var tx.b=+5
+is a [3]
+is b [5]
+is c [1]
+is 0 [b]
+is 1 [b]
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.0=-99999999999
+var tx.0=+99999999999
+no a
+no b
+no c
+is 0 [0]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.b=-5
+var tx.b
+var tx.a=+-3
+rx (a+)(b)?(c*)
+rx a(b)
+rx (a+)(b)?(c*)
+rx (x)|(y)
+var tx.a=+%{tx.none}
+var tx.1=v%{tx.0}
+is a [-3]
+is b [1]
+no c
+no 0
+is 1 [v]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.c=+1
+var tx.1=v%{tx.a}
+var tx.c=+1000
+var tx.a=--3
+var tx.d_%{tx.a}
+var tx.b
+is a [3]
+is b [1]
+is c [1001]
+no 0
+is 1 [v]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.b=+%{tx.c}
+var tx.a=+abc
+var tx.b=+-3
+var tx.b=+%{tx.0}
+var tx.a=-5
+var tx.b
+var tx.0=abc
+var tx.d_%{tx.a}=+%{tx.a}
+var tx.b=+99999999999
+is a [-5]
+is b [1]
+no c
+is 0 [abc]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.1=+%{tx.none}
+var tx.a=+99999999999
+var tx.d_%{tx.a}=-1
+is a [0]
+no b
+no c
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.1=-5
+rx (\d+)
+var tx.d_%{tx.a}=-99999999999
+rx (x)|(y)
+no a
+no b
+no c
+no 0
+is 1 [-5]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.b=-1000
+var tx.1=+%{tx.a}
+var tx.c=+-3
+no a
+is b [-1000]
+is c [-3]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.0=-99999999999
+rx a(b)
+no a
+no b
+no c
+is 0 [0]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.a=+1
+var tx.c=+5
+var tx.d_%{tx.a}=+%{tx.none}
+var tx.1=+5
+var tx.1=+%{tx.c}
+is a [1]
+no b
+is c [5]
+no 0
+is 1 [10]
+no 2
+no 3
+no d_
+is d_1 [0]
+no d_5
+no d_-3
+case
+head y
+var tx.a=--3
+rx (x)|(y)
+var tx.c=+1
+is a [3]
+no b
+is c [1]
+is 0 [y]
+no 1
+is 2 [y]
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.1=+7
+var tx.0=-3
+var tx.d_%{tx.a}=-2147483648
+no a
+no b
+no c
+is 0 [-3]
+is 1 [7]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.a=+abc
+var tx.b=+-3
+rx (\d+)
+var tx.b=+%{tx.b}
+is a [0]
+is b [-6]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.d_%{tx.a}=+%{REQUEST_HEADERS.x-a}
+var tx.b=+1000
+no a
+is b [1000]
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.d_%{tx.a}=+1000
+var tx.d_%{tx.a}=0
+var tx.a=+%{tx.1}
+var tx.b=+5
+var tx.a=+99999999999
+var tx.1=+5
+var tx.1=+%{tx.none}
+is a [0]
+is b [5]
+no c
+no 0
+is 1 [5]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=-%{tx.0}
+var tx.a=v%{tx.none}
+rx (a+)(b)?(c*)
+var tx.a=+%{REQUEST_HEADERS.x-a}
+var tx.1=+%{tx.1}
+var tx.a
+var !tx.c
+var tx.a=+-3
+var !tx.d_%{tx.a}
+var tx.b=12abc
+is a [-2]
+is b [12abc]
+no c
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.a
+var tx.d_%{tx.a}=+abc
+var tx.a=1000000
+var tx.0=+1
+var tx.c=%{tx.c}x
+var tx.1=-%{REQUEST_HEADERS.x-a}
+var tx.a=-1000
+var tx.b
+is a [999000]
+is b [1]
+is c [x]
+is 0 [1]
+is 1 [2]
+no 2
+no 3
+no d_
+is d_1 [0]
+no d_5
+no d_-3
+case
+head abc123
+var tx.a=-%{REQUEST_HEADERS.x-a}
+var tx.a=-1000
+rx (b+)(a)?
+rx (\d+)
+is a [-1000]
+no b
+no c
+is 0 [123]
+is 1 [123]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.c=+-3
+var tx.a=+%{tx.b}
+var tx.1=+%{tx.none}
+var tx.a=+%{tx.c}
+var tx.1=-%{REQUEST_HEADERS.x-a}
+is a [-3]
+no b
+is c [-3]
+no 0
+is 1 [-1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.c=%{tx.c}x
+var tx.0=+1000
+var tx.c=-99999999999
+var tx.a
+is a [1]
+no b
+is c [0]
+is 0 [1000]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.c=-abc
+var tx.1=+5
+var tx.a= 12
+rx (b+)(a)?
+var tx.1=-%{tx.0}
+var tx.c=-5
+var tx.a=+%{REQUEST_HEADERS.x-a}
+is a [10]
+no b
+is c [-5]
+no 0
+is 1 [5]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.a=%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}
+var tx.a=+%{REQUEST_HEADERS.x-a}
+var tx.0=+99999999999
+var tx.b=+1000
+var tx.0=5
+var tx.a=+abc
+var tx.d_%{tx.a}=12abc
+var tx.a=99999999999
+is a [99999999999]
+is b [1000]
+no c
+is 0 [5]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.0=+7
+var tx.d_%{tx.a}=+1
+var tx.0=--3
+var tx.a=+1000
+var tx.a=--3
+rx a(b)
+var !tx.b
+is a [1003]
+no b
+no c
+is 0 [10]
+no 1
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.1=v%{tx.c}
+var !tx.c
+var !tx.1
+var tx.a=+1
+var tx.b=-99999999999
+is a [1]
+is b [0]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.b=1
+var tx.a=+abc
+var tx.b=+99999999999
+var !tx.d_%{tx.a}
+var tx.b=+%{tx.a}
+var tx.b=+5
+var tx.a=%{tx.1}x
+var tx.c=%{REQUEST_HEADERS.x-a}
+is a [x]
+is b [6]
+is c [5]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=-1000
+var tx.a=+5
+is a [-995]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=--3
+var tx.d_%{tx.a}=+1
+var tx.b=--3
+var !tx.b
+var tx.a
+var tx.a=-%{tx.1}
+var tx.a=+abc
+var tx.b=-1
+var tx.b=5
+var tx.b=+%{REQUEST_HEADERS.x-a}
+is a [1]
+is b [10]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.d_%{tx.a}=-%{tx.c}
+var tx.b=+abc
+var tx.d_%{tx.a}=+1
+var tx.1=%{tx.a}x
+var tx.a=+-3
+var tx.b=+99999999999
+var tx.a=+abc
+is a [-3]
+is b [0]
+no c
+no 0
+is 1 [x]
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.d_%{tx.a}=+abc
+var tx.b
+rx ^(\d+)-(\d+)?
+rx (\d+)
+no a
+is b [1]
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.b=-1
+rx a(b)
+var tx.1=+%{tx.b}
+var tx.b=+%{tx.0}
+var tx.1=+%{REQUEST_HEADERS.x-a}
+no a
+is b [-1]
+no c
+no 0
+is 1 [-1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var !tx.1
+var tx.d_%{tx.a}=-%{tx.0}
+var tx.b=+99999999999
+var tx.0=+-3
+no a
+is b [0]
+no c
+is 0 [-3]
+no 1
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.0=+5
+var tx.b=-99999999999
+var tx.c=+99999999999
+no a
+is b [0]
+is c [0]
+is 0 [5]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.1
+var tx.b=v%{tx.1}
+var tx.0=%{tx.b}-%{REQUEST_HEADERS.x-a}
+var tx.a=+-3
+var tx.d_%{tx.a}=-abc
+var tx.d_%{tx.a}=-2147483648
+var tx.c=-%{tx.0}
+var tx.b=-1
+var tx.c=--3
+var tx.1=+abc
+is a [-3]
+is b [-1]
+is c [3]
+is 0 [v1-aab]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+is d_-3 [0]
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.1=+1000
+var tx.c=--3
+var !tx.b
+var tx.1
+no a
+no b
+is c [3]
+no 0
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.a=+5
+var tx.d_%{tx.a}
+var !tx.a
+var tx.a=-%{tx.0}
+var tx.c
+var !tx.b
+is a [0]
+no b
+is c [1]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+is d_5 [1]
+no d_-3
+case
+head 5
+rx (x)|(y)
+var tx.a=+1000
+var tx.b=v%{tx.b}
+var tx.d_%{tx.a}=+abc
+var tx.0=%{tx.1}
+var tx.1=v%{tx.c}
+var tx.b=abc
+rx (a+)(b)?(c*)
+is a [1000]
+is b [abc]
+no c
+is 0 []
+is 1 [v]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=+1000
+var tx.1=+abc
+var !tx.d_%{tx.a}
+var tx.b=+%{tx.none}
+no a
+is b [1]
+no c
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.d_%{tx.a}=-3
+var tx.b=+5
+var tx.a=+1000
+is a [1000]
+is b [5]
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [-3]
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=+-3
+var tx.b=+abc
+no a
+is b [-3]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=-1
+var tx.a=+%{tx.a}
+var tx.a=-1000
+var tx.b=-99999999999
+rx (b+)(a)?
+rx ^(\d+)-(\d+)?
+var tx.a=+-3
+var tx.a
+var tx.b=+1000
+is a [1]
+is b [999]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var !tx.a
+var tx.1=v%{tx.none}
+var tx.0=+1000
+var tx.1=+%{tx.b}
+var tx.a=+%{tx.c}
+var tx.0=-abc
+rx (\d+)
+var tx.c=-%{tx.0}
+is a [0]
+no b
+is c [-123]
+is 0 [123]
+is 1 [123]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.0=-2147483648
+var tx.d_%{tx.a}=-%{tx.c}
+var tx.b=%{tx.c}x
+var tx.0=+5
+var !tx.d_%{tx.a}
+var tx.a=%{tx.a}x
+is a [x]
+is b [x]
+no c
+is 0 [5]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.d_%{tx.a}=+%{tx.1}
+rx (x)|(y)
+rx a(b)
+var tx.a=-3
+var tx.1=+%{REQUEST_HEADERS.x-a}
+is a [-3]
+no b
+no c
+is 0 [ab]
+is 1 [0]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.b=-1
+var tx.0=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=+5
+rx a(b)
+var tx.b
+var tx.d_%{tx.a}=-1000
+var tx.a=+%{REQUEST_HEADERS.x-a}
+var !tx.a
+var tx.c=%{tx.b}
+var tx.a=+1
+is a [1]
+is b [1]
+is c [1]
+is 0 [ab]
+is 1 [b]
+no 2
+no 3
+is d_ [-995]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.d_%{tx.a}=+1000
+var tx.b=-%{tx.c}
+var tx.a=+1000
+var tx.d_%{tx.a}=+%{tx.1}
+var tx.0=-5
+is a [1000]
+is b [0]
+no c
+is 0 [-5]
+no 1
+no 2
+no 3
+is d_ [1000]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.b=-abc
+var !tx.a
+var tx.b=+abc
+var tx.1=%{REQUEST_HEADERS.x-a}
+var tx.0=%{REQUEST_HEADERS.x-a}
+var tx.0=+99999999999
+var tx.1=+abc
+rx (\d+)
+var tx.a=5
+var tx.0=%{tx.1}x
+is a [5]
+is b [0]
+no c
+is 0 [12x]
+is 1 [12]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.0=-1
+var tx.1=-1
+var tx.b=+%{tx.1}
+var tx.c=+1000
+var tx.b=+99999999999
+var tx.b=%{REQUEST_HEADERS.x-a}
+var tx.b=+5
+no a
+is b [5]
+is c [1000]
+is 0 [-1]
+is 1 [-1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.1=-1
+var tx.a=--3
+rx ^(\d+)-(\d+)?
+rx (x)|(y)
+var tx.b=+%{tx.0}
+var tx.1=-%{REQUEST_HEADERS.x-a}
+var tx.1=+5
+var tx.a=abc
+var tx.1=+-3
+is a [abc]
+is b [0]
+no c
+no 0
+is 1 [3]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.b=%{REQUEST_HEADERS.x-a}
+var tx.1=+1
+var tx.b=%{REQUEST_HEADERS.x-a}
+var tx.1=%{tx.1}x
+var tx.b=-1
+var tx.a=+%{REQUEST_HEADERS.x-a}
+var tx.1=+1
+var tx.b=+1
+is a [0]
+is b [0]
+no c
+no 0
+is 1 [2]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.c=%{REQUEST_HEADERS.x-a}
+rx (x)|(y)
+var tx.a=+abc
+var tx.0=%{tx.0}-%{REQUEST_HEADERS.x-a}
+var tx.0=+99999999999
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.1=+99999999999
+is a [0]
+is b [5]
+is c [5]
+is 0 [-5]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var !tx.a
+var tx.a=-abc
+rx (\d+)
+var tx.1=-%{REQUEST_HEADERS.x-a}
+var tx.b=-abc
+rx (a+)(b)?(c*)
+var tx.1
+is a [0]
+is b [0]
+no c
+is 0 [5]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.d_%{tx.a}=+5
+var tx.a=+7
+var tx.0=-%{REQUEST_HEADERS.x-a}
+rx (\d+)
+var tx.0=+%{tx.c}
+var tx.c=+5
+var tx.b=-99999999999
+var tx.b=+1
+var tx.d_%{tx.a}=+5
+var tx.b=1000000
+is a [7]
+is b [1000000]
+is c [5]
+is 0 [0]
+no 1
+no 2
+no 3
+is d_ [5]
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.b=%{tx.c}-%{REQUEST_HEADERS.x-a}
+var tx.a=-%{tx.a}
+var tx.a=0
+var tx.b=+abc
+var tx.a=-%{tx.b}
+var tx.0=+%{tx.a}
+var tx.1
+var tx.b=+5
+is a [5]
+is b [0]
+no c
+is 0 [5]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.a=-2147483648
+var tx.0=v%{tx.1}
+var tx.c=+99999999999
+var tx.a=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=+abc
+var tx.c=+5
+var tx.c=+%{tx.1}
+var tx.a=+99999999999
+var tx.0=+%{tx.b}
+is a [-2]
+no b
+is c [5]
+is 0 [0]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.1=%{tx.0}x
+var tx.b=+%{tx.a}
+no a
+is b [0]
+no c
+no 0
+is 1 [x]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.c
+var !tx.b
+rx (a+)(b)?(c*)
+var tx.a=+1000
+var tx.b=+%{tx.none}
+var tx.b=+%{tx.c}
+var tx.d_%{tx.a}
+rx (b+)(a)?
+var tx.0=+%{REQUEST_HEADERS.x-a}
+var tx.1=+%{tx.none}
+is a [1000]
+is b [1]
+is c [1]
+is 0 [5]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.a
+var tx.d_%{tx.a}=+%{REQUEST_HEADERS.x-a}
+var tx.b=+5
+var tx.b
+rx (x)|(y)
+var tx.b=+%{tx.1}
+is a [1]
+is b [1]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+is d_1 [0]
+no d_5
+no d_-3
+case
+head 
+var tx.c=%{tx.b}
+var tx.a=+%{tx.c}
+var !tx.b
+var tx.a=-5
+var tx.1=%{tx.1}
+var tx.d_%{tx.a}=1000000
+var tx.1=+abc
+var tx.0=+-3
+var tx.b=+%{tx.0}
+var tx.0=-%{tx.0}
+is a [-5]
+is b [-3]
+is c []
+is 0 [0]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+rx ^(\d+)-(\d+)?
+var tx.d_%{tx.a}
+no a
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=+-3
+var tx.c=-%{REQUEST_HEADERS.x-a}
+rx a(b)
+var tx.b=-%{REQUEST_HEADERS.x-a}
+var tx.a
+is a [1]
+is b [-3]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.c=+1
+var tx.1=-%{tx.1}
+var tx.a=+99999999999
+var tx.1=-5
+is a [0]
+no b
+is c [1]
+no 0
+is 1 [-5]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.b=+1
+var tx.0=+1000
+var !tx.b
+var tx.1=+%{REQUEST_HEADERS.x-a}
+var tx.b=-5
+var tx.c=%{REQUEST_HEADERS.x-a}
+var tx.1=+1
+rx (x)|(y)
+var tx.c=-%{tx.c}
+var !tx.a
+no a
+is b [-5]
+is c [0]
+is 0 [1000]
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=-99999999999
+var tx.a=-1
+rx ^(\d+)-(\d+)?
+var tx.b=+99999999999
+var tx.a=+5
+is a [4]
+is b [0]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.b=v%{tx.none}
+var tx.c=+99999999999
+var tx.1=+%{tx.0}
+var tx.d_%{tx.a}
+no a
+is b [v]
+is c [0]
+no 0
+is 1 [0]
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.1=%{tx.b}x
+var tx.a=-%{REQUEST_HEADERS.x-a}
+var tx.b=-abc
+is a [-1]
+is b [0]
+no c
+no 0
+is 1 [x]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.c=-5
+var tx.b=+7
+var !tx.a
+var tx.a=+%{tx.1}
+var tx.a=+abc
+var tx.a=+-3
+var !tx.0
+is a [-3]
+is b [7]
+is c [-5]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.0=+5
+rx (a+)(b)?(c*)
+var tx.d_%{tx.a}=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}
+var tx.0=%{tx.c}-%{REQUEST_HEADERS.x-a}
+var tx.1
+var tx.c=+%{tx.0}
+var tx.1=-%{tx.0}
+rx (b+)(a)?
+var tx.a=+abc
+is a [0]
+no b
+is c [0]
+is 0 [-y]
+is 1 [1]
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.0=+1
+var tx.d_%{tx.a}=+1000
+no a
+no b
+no c
+is 0 [1]
+no 1
+no 2
+no 3
+is d_ [1000]
+no d_1
+no d_5
+no d_-3
+case
+head 5
+rx ^(\d+)-(\d+)?
+var tx.b=-%{tx.1}
+var !tx.a
+no a
+is b [0]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+rx (a+)(b)?(c*)
+var tx.a=-%{REQUEST_HEADERS.x-a}
+var tx.b
+var tx.b=%{tx.1}x
+rx ^(\d+)-(\d+)?
+var tx.c=%{tx.b}x
+var tx.c=--3
+is a [0]
+is b [ax]
+is c [3]
+is 0 [abc]
+is 1 [a]
+is 2 [b]
+is 3 [c]
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.0=+%{tx.none}
+var tx.1=-1000
+var tx.0=%{tx.b}-%{REQUEST_HEADERS.x-a}
+var tx.1=-%{tx.c}
+var tx.c=+%{tx.0}
+no a
+no b
+is c [-5]
+is 0 [-5]
+is 1 [-1000]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.b=-1
+var tx.c=+%{REQUEST_HEADERS.x-a}
+rx (\d+)
+var tx.a=-abc
+is a [0]
+is b [-1]
+is c [0]
+is 0 [123]
+is 1 [123]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+rx a(b)
+var tx.b
+var tx.1=+-3
+var tx.b
+var tx.1=v%{tx.0}
+no a
+is b [1]
+no c
+is 0 [ab]
+is 1 [vab]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.a=+5
+var tx.b=-%{tx.a}
+var tx.a=-abc
+var tx.b=+%{tx.c}
+is a [5]
+is b [-5]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.c=+1
+var tx.a
+var tx.b=-5
+var !tx.0
+var tx.a
+rx a(b)
+var tx.0=+%{tx.0}
+var tx.a=+%{tx.a}
+is a [2]
+is b [-5]
+is c [1]
+is 0 [0]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.c=-99999999999
+var tx.a=%{tx.a}
+var tx.1=+abc
+var tx.c=+1
+var tx.a=+%{tx.c}
+var tx.b=v%{tx.1}
+is a [1]
+is b [v0]
+is c [1]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.b=-abc
+var tx.a=v%{tx.c}
+var tx.1=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+var tx.b=-%{REQUEST_HEADERS.x-a}
+var tx.1=%{tx.1}
+var tx.d_%{tx.a}=+%{REQUEST_HEADERS.x-a}
+var tx.a=-1
+is a [-1]
+is b [-5]
+no c
+no 0
+is 1 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.a=+%{tx.1}
+var tx.a=+1000
+rx ^(\d+)-(\d+)?
+is a [1000]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.b=+5
+var tx.0=abc
+var tx.a=-1
+var tx.a=-%{tx.1}
+var tx.b=+5
+var tx.a=-1000
+var tx.b=+5
+is a [-1001]
+is b [15]
+no c
+is 0 [abc]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.b=%{REQUEST_HEADERS.x-a}
+var tx.0=+7
+var tx.b=%{tx.1}x
+var tx.1=+99999999999
+var tx.1=-%{REQUEST_HEADERS.x-a}
+rx (\d+)
+rx (b+)(a)?
+no a
+is b [x]
+no c
+is 0 [7]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.0=%{tx.none}
+var tx.a=-1000
+var tx.a=+%{tx.c}
+var tx.1=+7
+var !tx.b
+rx a(b)
+var !tx.c
+var tx.c=12abc
+var tx.a=1000000
+is a [1000000]
+no b
+is c [12abc]
+is 0 [ab]
+is 1 [b]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.d_%{tx.a}=+5
+var tx.d_%{tx.a}
+no a
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.b=-%{tx.none}
+var tx.a=+5
+var tx.a
+var tx.a=-%{REQUEST_HEADERS.x-a}
+var tx.a=+5
+is a [-6]
+is b [0]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.a=+abc
+var tx.d_%{tx.a}=-%{tx.none}
+var tx.a=%{REQUEST_HEADERS.x-a}
+is a [abc123]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.d_%{tx.a}=+1000
+var tx.a=%{REQUEST_HEADERS.x-a}
+is a [aab]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [1000]
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.c=+99999999999
+var tx.c=+%{REQUEST_HEADERS.x-a}
+var tx.1
+var tx.b=-99999999999
+no a
+is b [0]
+is c [0]
+no 0
+is 1 [1]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var !tx.1
+var tx.d_%{tx.a}=+-3
+var tx.1=--3
+var tx.a=--3
+is a [3]
+no b
+no c
+no 0
+is 1 [3]
+no 2
+no 3
+is d_ [-3]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var !tx.c
+var tx.a
+var tx.d_%{tx.a}=-1
+var tx.0=--3
+rx (b+)(a)?
+var !tx.b
+var tx.b=+%{REQUEST_HEADERS.x-a}
+is a [1]
+is b [12]
+no c
+is 0 [3]
+no 1
+no 2
+no 3
+no d_
+is d_1 [-1]
+no d_5
+no d_-3
+case
+head aab
+var !tx.a
+var tx.b=+abc
+var tx.b=-%{tx.1}
+var tx.b=+1000
+var tx.a=%{tx.b}x
+is a [1000x]
+is b [1000]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.d_%{tx.a}=-2147483648
+var tx.b=--3
+var tx.b=-%{REQUEST_HEADERS.x-a}
+var tx.a=+1
+var tx.a=+abc
+rx ^(\d+)-(\d+)?
+var tx.d_%{tx.a}=+abc
+var tx.0=%{REQUEST_HEADERS.x-a}
+rx (\d+)
+rx (b+)(a)?
+is a [1]
+is b [3]
+no c
+is 0 [b]
+is 1 [b]
+no 2
+no 3
+is d_ [0]
+is d_1 [0]
+no d_5
+no d_-3
+case
+head 
+var tx.a=+99999999999
+var tx.d_%{tx.a}=99999999999
+rx ^(\d+)-(\d+)?
+var tx.a=+%{tx.b}
+var tx.a=1000000
+is a [1000000]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.c
+var tx.0=+%{tx.0}
+var !tx.1
+rx ^(\d+)-(\d+)?
+var tx.a=+abc
+is a [0]
+no b
+is c [1]
+is 0 [12-34]
+is 1 [12]
+is 2 [34]
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.1=+5
+var tx.0=+7
+var tx.b=+-3
+var tx.a=-abc
+var tx.a=+5
+var tx.0=%{tx.none}
+var !tx.a
+var tx.a=+1000
+rx (x)|(y)
+is a [1000]
+is b [-3]
+no c
+is 0 [y]
+is 1 [5]
+is 2 [y]
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.d_%{tx.a}=+%{tx.0}
+var tx.b=+1
+var tx.1=+1
+no a
+is b [1]
+no c
+no 0
+is 1 [1]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=v%{tx.c}
+var tx.b=v%{tx.b}
+var tx.b=-99999999999
+var tx.b=-1000
+var tx.b=+-3
+var tx.1=+%{REQUEST_HEADERS.x-a}
+var tx.0=+abc
+var tx.a=+%{tx.0}
+var tx.c=-1
+is a [0]
+is b [-1003]
+is c [-1]
+is 0 [0]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=-1000
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.b=+5
+var tx.b=-3
+var tx.b=99999999999
+var tx.a=+%{tx.c}
+var tx.d_%{tx.a}=--3
+var !tx.b
+var tx.d_%{tx.a}=+1000
+is a [0]
+no b
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [-1000]
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var !tx.b
+var tx.a
+var tx.a=+1000
+var tx.1=-abc
+var tx.0=+abc
+var tx.a=+5
+var tx.a=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+var tx.a=+99999999999
+is a [0]
+no b
+no c
+is 0 [0]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=+1000
+var tx.a=+abc
+rx (\d+)
+var tx.1=+%{REQUEST_HEADERS.x-a}
+is a [1000]
+no b
+no c
+is 0 [5]
+is 1 [10]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.b=+%{tx.b}
+var tx.b=+%{tx.b}
+var tx.d_%{tx.a}=+abc
+var tx.d_%{tx.a}=+5
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=-%{REQUEST_HEADERS.x-a}
+var tx.b=1
+var tx.b=+99999999999
+no a
+is b [1]
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [5]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.1=%{tx.1}
+var tx.c=-%{tx.0}
+var tx.c=-%{tx.none}
+var tx.b
+var tx.d_%{tx.a}=+1
+var tx.c
+var tx.b
+var tx.b=%{tx.a}x
+var tx.a=%{tx.c}-%{REQUEST_HEADERS.x-a}
+is a [1-aab]
+is b [x]
+is c [1]
+no 0
+is 1 []
+no 2
+no 3
+is d_ [1]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.1=+99999999999
+var tx.a=%{tx.0}-%{REQUEST_HEADERS.x-a}
+var tx.1=-2147483648
+var tx.b=-abc
+var tx.d_%{tx.a}=+1000
+var tx.b=+abc
+var tx.0=%{tx.none}-%{REQUEST_HEADERS.x-a}
+is a [-aab]
+is b [0]
+no c
+is 0 [-aab]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.0
+var tx.c
+var !tx.a
+no a
+no b
+is c [1]
+is 0 [1]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+var tx.d_%{tx.a}=+%{tx.a}
+var tx.1=+1000
+var tx.a=+%{tx.0}
+var tx.0=-3
+rx a(b)
+var !tx.0
+var !tx.c
+is a [0]
+no b
+no c
+no 0
+is 1 [1000]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.0=%{REQUEST_HEADERS.x-a}
+var tx.c=12abc
+var !tx.0
+var !tx.b
+no a
+no b
+is c [12abc]
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+rx (a+)(b)?(c*)
+var tx.b=+99999999999
+var tx.0=+1
+var tx.1=abc
+no a
+is b [0]
+no c
+is 0 [1]
+is 1 [abc]
+is 2 [b]
+is 3 [c]
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.a=-99999999999
+var tx.1=+%{tx.b}
+var tx.b=-99999999999
+var tx.b
+var tx.d_%{tx.a}=-5
+var tx.b=+%{REQUEST_HEADERS.x-a}
+var tx.1=-abc
+is a [0]
+is b [1]
+no c
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.a=+%{tx.a}
+var tx.0=+%{tx.1}
+var tx.1=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=+abc
+var !tx.a
+var tx.a=v%{tx.1}
+var tx.a=-99999999999
+var tx.c
+rx ^(\d+)-(\d+)?
+var tx.b=-%{tx.0}
+is a [0]
+is b [0]
+is c [1]
+is 0 [0]
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.1=+1
+var tx.0=-%{REQUEST_HEADERS.x-a}
+var tx.0=+-3
+var tx.d_%{tx.a}=+-3
+var tx.1=-99999999999
+var tx.0
+var tx.c=-1
+var tx.0=+5
+no a
+no b
+is c [-1]
+is 0 [6]
+is 1 [1]
+no 2
+no 3
+is d_ [-3]
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=-5
+var !tx.d_%{tx.a}
+var tx.d_%{tx.a}=-%{REQUEST_HEADERS.x-a}
+var tx.c=-99999999999
+var tx.b
+var tx.a=+5
+is a [5]
+is b [1]
+is c [0]
+no 0
+no 1
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.b=+%{tx.a}
+var tx.d_%{tx.a}=-abc
+var tx.0=+%{tx.b}
+var tx.b=+%{tx.none}
+var tx.1=%{REQUEST_HEADERS.x-a}
+var tx.c=+5
+var tx.c=+%{REQUEST_HEADERS.x-a}
+var tx.a=-%{tx.a}
+is a [0]
+is b [0]
+is c [5]
+is 0 [0]
+is 1 [abc123]
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.b=+%{tx.c}
+var tx.a=+%{tx.none}
+var !tx.1
+var tx.b=-5
+var tx.b=+abc
+var tx.b=+abc
+is a [0]
+is b [-5]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.d_%{tx.a}=-abc
+var tx.d_%{tx.a}=%{tx.none}x
+var tx.a=+-3
+var tx.0=v%{tx.c}
+var tx.c=+99999999999
+var tx.c=+5
+var tx.b=+%{tx.1}
+var tx.a
+var tx.a=+-3
+var tx.b=+-3
+is a [-2]
+is b [-3]
+is c [5]
+is 0 [v]
+no 1
+no 2
+no 3
+is d_ [x]
+no d_1
+no d_5
+no d_-3
+case
+head 12-34
+var tx.a=+1000
+var tx.b=-%{REQUEST_HEADERS.x-a}
+var tx.a=--3
+var tx.1=%{REQUEST_HEADERS.x-a}
+var tx.a=+99999999999
+var tx.b=-%{tx.none}
+is a [1003]
+is b [-12]
+no c
+no 0
+is 1 [12-34]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head -2
+var tx.b=+1
+rx ^(\d+)-(\d+)?
+no a
+is b [1]
+no c
+no 0
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 5
+var tx.a=+abc
+rx (\d+)
+var tx.a=-1
+is a [-1]
+no b
+no c
+is 0 [5]
+is 1 [5]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head 
+var tx.1=0
+var tx.b=-1000
+var tx.a=%{tx.c}x
+var tx.d_%{tx.a}=-%{tx.1}
+var tx.a=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}=v%{tx.b}
+var tx.b=+1
+var tx.c=%{tx.a}
+is a [0]
+is b [-999]
+is c [0]
+no 0
+is 1 [0]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.0=-99999999999
+var tx.0=-%{tx.b}
+var tx.c=+99999999999
+var tx.0
+var tx.1=-5
+var tx.0=+abc
+var tx.b=%{tx.a}-%{REQUEST_HEADERS.x-a}
+var !tx.a
+var tx.c=+99999999999
+rx a(b)
+no a
+is b [-y]
+is c [0]
+is 0 [1]
+is 1 [-5]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head aab
+var tx.0=--3
+var !tx.1
+var tx.c=+99999999999
+var tx.b=-%{tx.b}
+var tx.d_%{tx.a}=+-3
+no a
+is b [0]
+is c [0]
+is 0 [3]
+no 1
+no 2
+no 3
+is d_ [-3]
+no d_1
+no d_5
+no d_-3
+case
+head abc123
+var tx.c=-5
+rx (b+)(a)?
+var tx.1=+-3
+var tx.c=+abc
+rx a(b)
+var tx.a=+-3
+var tx.b=1
+var tx.a=+%{REQUEST_HEADERS.x-a}
+var tx.d_%{tx.a}
+is a [-3]
+is b [1]
+is c [-5]
+is 0 [ab]
+is 1 [b]
+no 2
+no 3
+no d_
+no d_1
+no d_5
+is d_-3 [1]
+case
+head 5
+var tx.b
+var tx.b=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+var tx.c=+%{tx.b}
+var tx.d_%{tx.a}=--3
+var tx.1
+var tx.0=+%{tx.b}
+var tx.1=+%{tx.c}
+var tx.1=abc
+no a
+is b [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+is c [0]
+is 0 [0]
+is 1 [abc]
+no 2
+no 3
+is d_ [3]
+no d_1
+no d_5
+no d_-3
+case
+head aab
+rx (\d+)
+var tx.0
+var tx.a=+7
+var tx.b=+abc
+var !tx.1
+var tx.b=+abc
+var !tx.1
+var !tx.1
+var tx.b=+1
+is a [7]
+is b [1]
+no c
+is 0 [1]
+no 1
+no 2
+no 3
+no d_
+no d_1
+no d_5
+no d_-3
+case
+head y
+var tx.b=-abc
+var tx.d_%{tx.a}=-99999999999
+no a
+is b [0]
+no c
+no 0
+no 1
+no 2
+no 3
+is d_ [0]
+no d_1
+no d_5
+no d_-3

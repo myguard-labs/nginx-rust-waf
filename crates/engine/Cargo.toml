@@ -17,7 +17,10 @@ barbacane-libinjection = "0.1.4"
 # Load-time maps. `runtime-rng` keys them at random in every process.
 ahash = { version = "0.8.17", default-features = false, features = ["std", "runtime-rng"] }
 hashbrown = { version = "0.17", default-features = false, features = ["inline-more"] }
+# The 8-bit encodings of XML bodies.
+encoding_rs = "0.8"
 memchr = "2.8"
+quick-xml = "0.43"
 # Patterns match bytes, so the Unicode tables are left out.
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf"] }
 regex-syntax = { version = "0.8.12", default-features = false, features = ["std"] }

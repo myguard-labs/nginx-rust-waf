@@ -11,7 +11,7 @@ see the handler. Bring a chair. We may be here some time.
 
 | Crate | Present responsibility |
 | --- | --- |
-| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine. So far it parses and loads SecLang rules and has the transformations (`t:`) and the operators (`@rx`, `@pm` and so on) of the CRS and parsers for form, JSON and multipart request bodies; it does not evaluate rules, and nothing is inspected yet. It forbids unsafe code and has no nginx dependency. |
+| [`waf-engine`](../crates/engine/src/lib.rs) | The rule engine; its parts are listed under [Parts of the engine](#parts-of-the-engine). It does not evaluate rules and inspects nothing yet. It forbids unsafe code and has no nginx dependency. |
 | [`waf-module`](../crates/module/src/lib.rs) | nginx-facing `cdylib`. It depends on `waf-engine` and uses `ngx` and `nginx-sys` pinned to the same `ngx-rust` revision. |
 
 `ci/run.sh engine-deps` checks the engine's normal, build, and development
@@ -19,11 +19,45 @@ dependency trees for nginx crates. It runs the same check against `waf-module`
 and expects a rejection. A detector that cannot catch the specimen on the next
 bench gets detention.
 
-The JSON parser names every string, number, `true`, `false` and `null` after its
-path (`json.a.array_0.b`). The names and values it builds are limited to 1 MiB
-and nesting to 512; duplicate keys, an escaped NUL and text that is not Unicode
-set a flag. Known gap, as in libmodsecurity 3.0.19: an empty object or array
-gives no argument, so its key is not inspected.
+## Parts of the engine
+
+- [`body`](../crates/engine/src/body/mod.rs) parses form, JSON, multipart and
+  XML request bodies. The JSON parser names every string, number, `true`, `false`
+  and `null` after its path (`json.a.array_0.b`). The names and values it builds
+  are limited to 1 MiB and nesting to 512; duplicate keys, an escaped NUL and
+  text that is not Unicode set a flag. Known gap, as in libmodsecurity 3.0.19:
+  an empty object or array gives no argument, so its key is not inspected.
+  XML gives no argument. Its parser reports each attribute value (`XML://@*`)
+  and then the text of the document (`XML:/*`), without namespace declarations,
+  comments and processing instructions; after an error they hold what was read
+  before it. It refuses what is not well-formed. It also refuses, with a flag,
+  an XML version other than 1.0, an encoding that is unknown, not ASCII
+  compatible or without one safe reading, a DTD with an internal subset,
+  elements more than 256 deep, more than 10000 attributes and more than 1 MiB
+  of built text and values. An external DTD is flagged and not loaded; an entity
+  it could declare is left out (an error with `standalone="yes"`). Known gaps:
+  no `SecParseXmlIntoArgs`, no XPath beyond those two, no namespace checks and
+  no fuzz target. Differences from 3.0.19 are in
+  [`known-differences`](../crates/engine/tests/vectors/body/known-differences).
+- [`operators`](../crates/engine/src/operators/mod.rs) has the operators of the
+  CRS (`@rx`, `@pm` and so on).
+- [`program`](../crates/engine/src/program/mod.rs) prepares a loaded rule set
+  once, before the first request. Operators and key expressions are compiled
+  then and never during a request, so a rule with one that is refused, `@rx`
+  with a macro included, is switched off with its whole chain and reported with
+  file and line.
+- [`request`](../crates/engine/src/request/mod.rs) gives the values of a request
+  head as rules see them: URI, headers, cookies and arguments. What is over a
+  limit is left out and sets a flag.
+- [`seclang`](../crates/engine/src/seclang/mod.rs) parses and loads SecLang
+  rules. A rule whose macro selects by a regular expression (`%{tx./re/}`) is
+  skipped and reported.
+- [`transform`](../crates/engine/src/transform/mod.rs) has the transformations
+  of the CRS (`t:`).
+- [`tx`](../crates/engine/src/tx/mod.rs) keeps the TX variables of a request:
+  `setvar`, captures and `%{...}` macros. It follows libmodsecurity 3.0.19,
+  except that a sum outside the range of a 32-bit integer stops at its end and
+  that a write over the limit (1 MiB) is left out and sets a flag.
 
 ## What nginx loads
 
@@ -81,10 +115,9 @@ on today's practical.
 - **Fuzz replay** builds the fuzz targets with a pinned nightly Rust and runs
   every saved input under time and memory limits. A target is
   `fuzz/src/bin/<name>.rs`, with inputs in `fuzz/corpus/<name>/` and
-  `fuzz/regressions/<name>/`. The `seclang` target feeds the rule loader;
-  `selftest` tests the fuzzing setup itself; the transformations,
-  operators and body parsers have no target yet. A failing input is not
-  printed unless `FUZZ_SHOW_OUTPUT` is 1.
+  `fuzz/regressions/<name>/`. Each file in [`fuzz/src/bin/`](../fuzz/src/bin/)
+  says at its top what it checks. A failing input is not printed unless
+  `FUZZ_SHOW_OUTPUT` is 1.
 - **CRS regression** runs the request-side cases of the pinned rule set against
   libmodsecurity 3.0.19 and compares each result with a committed expectation
   ([`ci/regression`](../ci/regression/README.md)).

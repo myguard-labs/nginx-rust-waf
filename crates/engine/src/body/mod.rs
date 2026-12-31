@@ -18,6 +18,7 @@ use std::ops::Range;
 pub mod form;
 pub mod json;
 pub mod multipart;
+pub mod xml;
 
 /// The bytes of a name or value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +73,14 @@ pub trait Sink<'b> {
     /// copies of the name pass a limit; the body then ends in an error.
     fn part_header(&mut self, name: Bytes<'b, '_>, line: Bytes<'b, '_>);
 
+    /// `XML:/*`: the text of an XML document, once, after the attributes. Also of the
+    /// part before an error, unless that is in the first tag. A sink that does not take
+    /// XML bodies can leave this out.
+    fn xml_text(&mut self, _text: Bytes<'b, '_>) {}
+
+    /// `XML://@*`: the value of one attribute.
+    fn xml_attribute(&mut self, _value: Bytes<'b, '_>) {}
+
     /// Something a rule must be able to see. At most once per flag and body.
     fn flag(&mut self, flag: Flag);
 }
@@ -112,6 +121,19 @@ pub enum Flag {
     /// A JSON string is not Unicode: half of a surrogate pair or invalid UTF-8. Backends
     /// keep, replace or refuse it.
     JsonInvalidText,
+    /// The rest was left out: over [`Limits::xml_attributes`].
+    XmlAttributesLimit,
+    /// The DOCTYPE of an XML document has declarations. The document was not read.
+    XmlInternalDtd,
+    /// The DOCTYPE of an XML document names a DTD in another file. It is not loaded: a
+    /// backend that loads it can see other text. An entity that is only known there is
+    /// left out.
+    XmlExternalDtd,
+    /// An XML version other than 1.0. The document was not read.
+    XmlVersion,
+    /// An XML document in an encoding that is unknown or not compatible with ASCII. The
+    /// document was not read.
+    XmlEncoding,
     /// MULTIPART_STRICT_ERROR: the body is malformed, or has one of the MULTIPART_*
     /// flags except the two for an unmatched boundary. A missing last boundary,
     /// [`Limits::arguments`] and [`Limits::no_files`] do not set it.
@@ -155,7 +177,7 @@ pub enum Flag {
 /// REQBODY_ERROR_MSG.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// The body is over [`Limits::no_files`]. A form or JSON body is then not
+    /// The body is over [`Limits::no_files`]. A form, JSON or XML body is then not
     /// parsed. A multipart body is, and its parts are reported; this is also the error when the
     /// copies of part names pass 1 MiB and there is no such limit.
     NoFilesLimit,
@@ -165,6 +187,9 @@ pub enum Error {
     BuiltLimit,
     /// A JSON body is malformed or nested too deep. What is before that is reported.
     Json(&'static str),
+    /// An XML body is malformed, refused or over a limit. What is before that is
+    /// reported.
+    Xml(&'static str),
     /// A multipart body, or its Content-Type, is malformed. No argument and no file
     /// is reported; the file names read before the error have been, and the header
     /// lines of the parts before the one with the error.
@@ -180,6 +205,7 @@ impl fmt::Display for Error {
             Error::ArgumentsLimit => f.write_str("SecArgumentsLimit exceeded"),
             Error::BuiltLimit => f.write_str("Argument names and values exceed the limit"),
             Error::Json(why) => write!(f, "JSON parsing error: {why}"),
+            Error::Xml(why) => write!(f, "XML parsing error: XML: {why}"),
             Error::Multipart(why) => write!(f, "Multipart parsing error: Multipart: {why}"),
         }
     }
@@ -196,13 +222,16 @@ pub struct Limits {
     /// `usize::MAX` is no limit. For multipart, header lines and the copies of part
     /// names count too; without a limit the copies are still held to 1 MiB.
     pub no_files: usize,
-    /// SecRequestBodyJsonDepthLimit: how many objects and arrays can be in each other.
+    /// SecRequestBodyJsonDepthLimit: how many objects and arrays can be in each other. Also
+    /// XML elements, but not more than [`xml::MAX_DEPTH`].
     pub depth: usize,
-    /// JSON only: how many bytes of names and values that are not a part of the body are
-    /// reported. The name of a value repeats all keys above it, so a small body can have
-    /// very long names. The buffers of the parser are not counted; they grow at most in
-    /// proportion to the body.
+    /// JSON and XML: how many bytes of names and values that are not a part of the body
+    /// are reported. The name of a JSON value repeats all keys above it, so a small body
+    /// can have very long names. The buffers of the parser are not counted; they grow at
+    /// most in proportion to the body.
     pub built: usize,
+    /// How many attributes an XML document can have. They are no arguments.
+    pub xml_attributes: usize,
 }
 
 impl Default for Limits {
@@ -213,6 +242,7 @@ impl Default for Limits {
             no_files: 131_072,
             depth: 512,
             built: 1 << 20,
+            xml_attributes: 10_000,
         }
     }
 }
@@ -223,12 +253,13 @@ pub enum Processor {
     Form,
     Json,
     Multipart,
+    Xml,
 }
 
 impl Processor {
     /// The processor a Content-Type header selects by itself. Only the start of the
-    /// value counts, so parameters and other text after the type do not matter. JSON is
-    /// selected by a rule.
+    /// value counts, so parameters and other text after the type do not matter. JSON and
+    /// XML are selected by a rule.
     pub fn from_content_type(value: &[u8]) -> Option<Processor> {
         const TYPES: [(&[u8], Processor); 2] = [
             (b"application/x-www-form-urlencoded", Processor::Form),
@@ -245,6 +276,7 @@ impl Processor {
             Processor::Form => "URLENCODED",
             Processor::Json => "JSON",
             Processor::Multipart => "MULTIPART",
+            Processor::Xml => "XML",
         }
     }
 }
@@ -260,13 +292,14 @@ pub fn parse<'b>(
     sink: &mut impl Sink<'b>,
 ) -> Result<(), Error> {
     match processor {
-        Processor::Form | Processor::Json if body.len() > limits.no_files => {
+        Processor::Form | Processor::Json | Processor::Xml if body.len() > limits.no_files => {
             sink.flag(Flag::InboundData);
             Err(Error::NoFilesLimit)
         }
         Processor::Form => form::parse(body, limits.arguments, sink),
         Processor::Json => json::parse(body, limits, sink),
         Processor::Multipart => multipart::parse(content_type, body, limits, sink),
+        Processor::Xml => xml::parse(body, limits, sink),
     }
 }
 

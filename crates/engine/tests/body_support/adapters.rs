@@ -23,11 +23,11 @@ pub const TYPES: [(&str, usize, Adapter); 4] = [
     ("form", 35, form),
     ("json", 66, json),
     ("multipart", 107, multipart),
-    ("xml", 67, xml),
+    ("xml", 84, xml),
 ];
 
 /// The types without a parser.
-pub const PENDING: [&str; 1] = ["xml"];
+pub const PENDING: [&str; 0] = [];
 
 pub fn form(input: &Input<'_>) -> Result<Outcome, NotImplemented> {
     Ok(by_content_type(input))
@@ -47,8 +47,19 @@ pub fn multipart(input: &Input<'_>) -> Result<Outcome, NotImplemented> {
     Ok(by_content_type(input))
 }
 
-pub fn xml(_input: &Input<'_>) -> Result<Outcome, NotImplemented> {
-    Err(NotImplemented)
+/// Rule 200000 of the base configuration selects this one.
+pub fn xml(input: &Input<'_>) -> Result<Outcome, NotImplemented> {
+    const TYPES: [&[u8]; 3] = [b"application/xml", b"application/soap+xml", b"text/xml"];
+    let value = input.content_type.unwrap_or_default();
+    let is = |name: &[u8]| {
+        let head = value.get(..name.len());
+        head.is_some_and(|head| head.eq_ignore_ascii_case(name))
+    };
+    Ok(if TYPES.into_iter().any(is) {
+        run(input, Some(Processor::Xml))
+    } else {
+        by_content_type(input)
+    })
 }
 
 /// The body types that the Content-Type selects without a rule.
@@ -133,6 +144,14 @@ impl<'b> Sink<'b> for Collect<'_> {
         self.out.part_headers.push((name.to_vec(), line.to_vec()));
     }
 
+    fn xml_text(&mut self, text: Bytes<'b, '_>) {
+        self.out.xml_text.push(text.to_vec());
+    }
+
+    fn xml_attribute(&mut self, value: Bytes<'b, '_>) {
+        self.out.xml_attrs.push(value.to_vec());
+    }
+
     fn flag(&mut self, flag: Flag) {
         let (name, value) = match flag {
             Flag::UrlEncoded => {
@@ -149,6 +168,11 @@ impl<'b> Sink<'b> for Collect<'_> {
             Flag::JsonDuplicateKey => ("JSON_DUPLICATE_KEY", "1"),
             Flag::JsonNul => ("JSON_NUL", "1"),
             Flag::JsonInvalidText => ("JSON_INVALID_TEXT", "1"),
+            Flag::XmlAttributesLimit => ("XML_ATTRIBUTES_LIMIT", "1"),
+            Flag::XmlInternalDtd => ("XML_INTERNAL_DTD", "1"),
+            Flag::XmlExternalDtd => ("XML_EXTERNAL_DTD", "1"),
+            Flag::XmlVersion => ("XML_VERSION", "1"),
+            Flag::XmlEncoding => ("XML_ENCODING", "1"),
             Flag::MultipartStrict => ("STRICT_ERROR", "1"),
             Flag::DataBefore => ("DATA_BEFORE", "1"),
             Flag::DataAfter => ("DATA_AFTER", "1"),

@@ -20,7 +20,9 @@ use super::rules::{
     Selector, Severity, Str, TagList, Target, Text, TxName,
 };
 use super::support::{Action, CtlName, Name, Op, Support, Transform, Var};
-use super::target::{Piece, Pieces, RawSelector, RawTarget, Sign, Targets, ctl_target};
+use super::target::{
+    Piece, Pieces, RawSelector, RawTarget, Sign, Targets, ctl_target, literal_text,
+};
 use super::{Counts, Limits, Report};
 
 /// The first thing in a rule that is not supported. The rule is still read to the end,
@@ -91,6 +93,8 @@ pub(crate) struct DraftOperator<'f> {
     op: Op,
     argument: &'f [u8],
     macros: Option<Id<Text>>,
+    /// The argument as it is read, when the operator expands macros and it has none.
+    literal: Option<Id<Str>>,
 }
 
 /// A rule: links that follow each other in `Builder::links`.
@@ -759,10 +763,11 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             first(unsupported, Problem { reason, item });
             return (negated, None);
         };
-        let mut macros = None;
+        let (mut macros, mut literal) = (None, None);
         if op.expands_macros() {
             match self.text(argument) {
-                Ok(text) => macros = self.has_macros(text).then_some(text),
+                Ok(text) if self.has_macros(text) => macros = Some(text),
+                Ok(text) => literal = Some(self.literal(text)),
                 Err(problem) => first(unsupported, problem),
             }
         }
@@ -770,6 +775,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             op,
             argument,
             macros,
+            literal,
         };
         (negated, Some(operator))
     }
@@ -779,10 +785,20 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
         parts.iter().any(|part| matches!(part, Part::Macro { .. }))
     }
 
+    /// The string of a text without macros.
+    fn literal(&mut self, text: Id<Text>) -> Id<Str> {
+        match self.texts.get(text) {
+            &[Part::Literal(text)] => text,
+            _ => self.strings.intern(b""),
+        }
+    }
+
     fn add_operator(&mut self, place: Place, draft: DraftOperator<'f>) -> Result<u32, Error> {
         let operator = Operator {
             op: draft.op,
-            argument: self.strings.intern(draft.argument),
+            argument: draft
+                .literal
+                .unwrap_or_else(|| self.strings.intern(draft.argument)),
             macros: draft.macros,
             data: if draft.op.reads_file() {
                 Some(self.add_data(place, draft.argument)?)
@@ -829,6 +845,14 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
     /// Stores a text, split at its macros.
     fn text(&mut self, text: &[u8]) -> Result<Id<Text>, Problem> {
         self.parts.clear();
+        // Without a macro the text is one part, however it was written.
+        if let Some(text) = literal_text(text) {
+            if !text.is_empty() {
+                let part = Part::Literal(self.strings.intern(&text));
+                self.parts.push(part);
+            }
+            return Ok(self.texts.intern(&self.parts));
+        }
         for piece in Pieces::new(text) {
             let part = match piece {
                 Piece::Literal(text) => Part::Literal(self.strings.intern(text)),
@@ -1023,7 +1047,8 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             Ok(if builder.has_macros(id) {
                 Number::Dynamic(id)
             } else {
-                Number::Fixed(leading_number(text))
+                let text = builder.literal(id);
+                Number::Fixed(leading_number(builder.strings.get(text)))
             })
         };
         let assign = match equals.map(|at| &text[at + 1..]) {
@@ -1039,7 +1064,11 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
         };
         let name = match self.text(name) {
             Ok(text) if self.has_macros(text) => TxName::Dynamic(text),
-            Ok(_) => TxName::Fixed(self.key(name)),
+            Ok(text) => {
+                let text = self.literal(text);
+                let name = self.strings.get(text).to_vec();
+                TxName::Fixed(self.key(&name))
+            }
             Err(problem) => return Ok(Err(problem)),
         };
         Ok(Ok(Effect::SetVar { name, value }))
