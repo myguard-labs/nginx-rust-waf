@@ -36,19 +36,6 @@ done
 FAILED=0
 CASES=0
 
-# Attacks in a body: no event yet, because the module does not read bodies. A case in this
-# list that does give one is red, so the change that reads them has to take it out.
-declare -A SILENT=(
-    ['step c: form, attack']=1
-    ['step c: JSON, attack']=1
-    ['step c: multipart field, attack']=1
-    ['step c: multipart file name, attack']=1
-    ['step c: HTTP/2 form, attack']=1
-    ['step c: split body, attack across the split']=1
-    ['step c: split chunked body, attack across the split']=1
-    ['step c: temporary file, attack at the end']=1
-)
-
 # --- configuration ---------------------------------------------------------------------
 
 mkdir "$WORK/etc" "$WORK/html" "$WORK/html/dir" "$WORK/html/try" "$WORK/files"
@@ -70,6 +57,8 @@ SecRule ARGS_GET "@contains attackquery" "id:1001,phase:1,pass,log"
 SecRule REQUEST_HEADERS:X-Test "@contains attackheader" "id:1002,phase:1,pass,log"
 SecRule ARGS_POST "@contains attackbody" "id:1003,phase:2,pass,log"
 SecRule FILES "@contains attackfile" "id:1004,phase:2,pass,log"
+# A JSON body gives ARGS but no ARGS_POST, as in libmodsecurity 3.0.19, so 1003 cannot see it.
+SecRule ARGS:json.b "@contains attackbody" "id:1005,phase:2,pass,log"
 RULES
 printf 'Include %s/crs-setup.conf.example\nInclude %s/rules/*.conf\n' "$CRS" "$CRS" >"$WORK/etc/crs.conf"
 
@@ -184,11 +173,6 @@ check_ids() {
 expect() {
     local name="$1" status="$2" body="$3" ids="$4" out before wrong
     shift 4
-    if [ -n "${SILENT[$name]:-}" ]; then
-        ids=""
-        unset "SILENT[$name]"
-        name="$name (listed as silent)"
-    fi
     before="$(log_lines)"
     if ! out="$("$@")"; then
         report "$name" "the request failed"
@@ -323,25 +307,6 @@ expect 'CRS, path to a system file' 200 page +930120 crs_ '/page.html?file=/etc/
 
 # --- step c: request bodies ------------------------------------------------------------
 
-# fds: open descriptors of all workers.
-fds() {
-    local pid pids total=0
-    read -ra pids <<<"$(cat "/proc/$(cat "$WORK/nginx.pid")/task/"*/children)"
-    for pid in "${pids[@]}"; do
-        total=$((total + $(find "/proc/$pid/fd" -mindepth 1 | wc -l)))
-    done
-    echo "$total"
-}
-# settled_fds <count>: waits for this many, prints what there is.
-settled_fds() {
-    local now=0
-    for _ in {1..100}; do
-        now="$(fds)"
-        [ "$now" -ne "$1" ] || break
-        sleep 0.1
-    done
-    echo "$now"
-}
 sleep 0.5
 baseline="$(fds)"
 # The count must see a connection that stays open.
@@ -362,7 +327,7 @@ post_() { req "$SOCK" /post "$@"; }
 expect 'step c: form, ordinary' 200 'backend 11' '' post_ -H "$form" --data-binary 'a=1&b=hello'
 expect 'step c: form, attack' 200 'backend 16' 1003 post_ -H "$form" --data-binary 'a=1&b=attackbody'
 expect 'step c: JSON, ordinary' 200 'backend 13' '' post_ -H 'Content-Type: application/json' --data-binary '{"b":"hello"}'
-expect 'step c: JSON, attack' 200 'backend 18' 1003 post_ -H 'Content-Type: application/json' --data-binary '{"b":"attackbody"}'
+expect 'step c: JSON, attack' 200 'backend 18' 1005 post_ -H 'Content-Type: application/json' --data-binary '{"b":"attackbody"}'
 echo content >"$WORK/files/upload"
 expect 'step c: multipart field, ordinary' 200 'backend [0-9]*' '' post_ -F b=hello
 expect 'step c: multipart field, attack' 200 'backend [0-9]*' 1003 post_ -F b=attackbody
@@ -456,6 +421,5 @@ stop_nginx
 if grep -E '\[(alert|crit|emerg)\]|exited on signal' "$WORK/error.log"; then
     die "nginx logged the above"
 fi
-[ "${#SILENT[@]}" -eq 0 ] || die "no such case, but listed as silent: ${!SILENT[*]}"
 echo "== mode $MODE: $CASES cases, $FAILED red"
 [ "$FAILED" -eq 0 ]

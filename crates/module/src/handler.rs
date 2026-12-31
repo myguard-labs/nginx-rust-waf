@@ -5,7 +5,11 @@
 //! with the request.
 //!
 //! The handler is in the preaccess phase. In the access phase, `satisfy any` lets another
-//! module end the phase before this one runs.
+//! module end the phase before this one runs. It has nginx read the whole body first, and
+//! goes on with the phases when that is done, like the mirror module of nginx.
+//!
+//! The functions that nginx calls keep no reference to the request: what they call can end it
+//! and free its memory.
 
 use core::ffi::c_void;
 use core::fmt;
@@ -14,70 +18,130 @@ use std::iter;
 use std::sync::Arc;
 
 use nginx_sys::{
-    NGX_DECLINED, NGX_LOG_ERR, NGX_LOG_WARN, ngx_http_request_t, ngx_int_t, ngx_log_t,
-    ngx_pool_cleanup_add, ngx_pool_t, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    NGX_DECLINED, NGX_DONE, NGX_HTTP_SPECIAL_RESPONSE, NGX_LOG_ERR, NGX_LOG_WARN,
+    ngx_http_core_run_phases, ngx_http_finalize_request, ngx_http_read_client_request_body,
+    ngx_http_request_t, ngx_int_t, ngx_log_t, ngx_pool_cleanup_add, ngx_pool_t, ngx_table_elt_t,
+    ngx_uint_t,
 };
-use ngx::http::{
-    HttpModuleLocationConf, HttpModuleMainConf, HttpPhase, HttpRequestHandler, Request,
-};
+use ngx::http::{HttpModule, HttpModuleLocationConf, HttpModuleMainConf};
 use ngx::ngx_log_error;
 use waf_engine::request::Head;
-use waf_engine::transaction::{Event, Transaction};
+use waf_engine::transaction::{Engine, Event, Transaction};
 
+use crate::body::{self, Body};
 use crate::conf::{Location, Switch};
 use crate::event::{Line, is_body_error};
+use crate::request::{waf_body, waf_body_for_put, waf_chunked, waf_variable};
 use crate::request_line::RequestLine;
-use crate::{Module, contained};
+use crate::{Module, contained, in_pool};
 
-// src/request.c
-unsafe extern "C" {
-    fn waf_chunked(r: *const ngx_http_request_t) -> ngx_uint_t;
-    fn waf_variable(r: *mut ngx_http_request_t, index: ngx_uint_t) -> ngx_str_t;
+/// The handler of the phase.
+///
+/// # Safety
+///
+/// For nginx, which passes a live request.
+pub unsafe extern "C" fn preaccess(r: *mut ngx_http_request_t) -> ngx_int_t {
+    // SAFETY: the request is live until the body is asked for. nginx counts who uses it:
+    // reading the body adds one, which the finalize call here takes off again. After that
+    // call the request can be gone, and nothing touches it.
+    unsafe {
+        let wants_body = contained(|| start(r));
+        if !log_failure(r, wants_body) {
+            return NGX_DECLINED as ngx_int_t;
+        }
+        waf_body_for_put(r);
+        let status = ngx_http_read_client_request_body(r, Some(body_ready));
+        if status >= NGX_HTTP_SPECIAL_RESPONSE as ngx_int_t {
+            // Here nginx has taken it off itself.
+            return status;
+        }
+        ngx_http_finalize_request(r, NGX_DONE as ngx_int_t);
+    }
+    NGX_DONE as ngx_int_t
 }
 
-impl HttpRequestHandler for Module {
-    const PHASE: HttpPhase = HttpPhase::Preaccess;
-    type Output = ngx_int_t;
-
-    fn handler(request: &mut Request) -> ngx_int_t {
-        let failure = match contained(|| inspect(request)) {
-            Some(Ok(())) => None,
-            Some(Err(reason)) => Some(reason),
-            None => Some("internal error, see the message on stderr"),
-        };
-        if let Some(reason) = failure {
-            let log = log_of(request.as_ref());
-            // SAFETY: the log of a live request.
-            unsafe { write(log, NGX_LOG_ERR, format_args!("not inspected: {reason}")) };
-        }
-        NGX_DECLINED as ngx_int_t
+/// nginx has the whole body. It never calls this when the client leaves or sends an error.
+///
+/// # Safety
+///
+/// For nginx, which passes the live request of [`preaccess`].
+unsafe extern "C" fn body_ready(r: *mut ngx_http_request_t) {
+    // SAFETY: the request is live. The phases go on where they were, so with `preaccess`,
+    // which has nothing to do the second time. They can end the request: nothing touches it
+    // after them.
+    unsafe {
+        let done = contained(|| finish(r).map(|()| false));
+        log_failure(r, done);
+        (*r).write_event_handler = Some(ngx_http_core_run_phases);
+        ngx_http_core_run_phases(r);
     }
 }
 
-/// Runs the rules on the request and logs what they report, if the location says so and it
-/// was not done before. The error is why it could not.
-fn inspect(request: &mut Request) -> Result<(), &'static str> {
+/// The result, or `false` after a line in the log about why there is none.
+///
+/// # Safety
+///
+/// The request is live.
+unsafe fn log_failure(
+    r: *const ngx_http_request_t,
+    result: Option<Result<bool, &'static str>>,
+) -> bool {
+    let reason = match result {
+        Some(Ok(result)) => return result,
+        Some(Err(reason)) => reason,
+        None => "internal error, see the message on stderr",
+    };
+    // SAFETY: the request is live, and so is its log.
+    unsafe {
+        write(
+            log_of(&*r),
+            NGX_LOG_ERR,
+            format_args!("not inspected: {reason}"),
+        )
+    };
+    false
+}
+
+/// A request between phase 1 and phase 2.
+struct Inspection {
+    transaction: Transaction,
+    engine: Arc<Engine>,
+    /// How many of the events are in the log.
+    logged: usize,
+}
+
+/// Runs phase 1 on the request, if the location says so and it was not done before, and
+/// phase 2 when there is no body to wait for. The result is whether there is one; then the
+/// inspection waits in the context of the module. The error is why it could not.
+///
+/// # Safety
+///
+/// The request is live.
+unsafe fn start(r: *mut ngx_http_request_t) -> Result<bool, &'static str> {
+    // SAFETY: the request is live.
+    let request = unsafe { &*r };
     // A subrequest is made by nginx, out of a request that was here already.
-    if !request.is_main() {
-        return Ok(());
+    if !ptr::eq(r, request.main) {
+        return Ok(false);
     }
     let Some(Location {
         switch: Some(Switch { on: true, .. }),
         rules: Some(engine),
     }) = Module::location_conf(request)
     else {
-        return Ok(());
+        return Ok(false);
     };
     // SAFETY: the pool of a live request.
-    if !unsafe { first_time(request.as_ref().pool) }? {
-        return Ok(());
+    if !unsafe { first_time(request.pool) }? {
+        return Ok(false);
     }
     let id = Module::main_conf(request).ok_or("no configuration of the http block")?;
     // SAFETY: the request is live and the index comes from nginx. The text is in the pool of
     // the request.
-    let id = unsafe { waf_variable(request.into(), id.request_id) };
+    let id = unsafe { waf_variable(r, id.request_id) };
 
-    let request = request.as_ref();
+    // SAFETY: the request is live. A new reference, because nginx has written to it.
+    let request = unsafe { &*r };
     let line = RequestLine::new(request.request_line.as_bytes());
     let head = Head {
         method: line.method,
@@ -87,36 +151,104 @@ fn inspect(request: &mut Request) -> Result<(), &'static str> {
         remote_addr: unsafe { &*request.connection }.addr_text.as_bytes(),
         unique_id: id.as_bytes(),
     };
-    let mut transaction = Transaction::new(Arc::clone(engine), &head, headers(request));
+    let mut inspection = Inspection {
+        transaction: Transaction::new(Arc::clone(engine), &head, headers(request)),
+        engine: Arc::clone(engine),
+        logged: 0,
+    };
     #[cfg(feature = "test-panic")]
     assert!(!line.target.starts_with(b"/panic"), "a panic for the test");
-    transaction.request_headers();
-    // Rules on the arguments of the query are in phase 2 as well.
-    transaction.request_body(&[]);
+    inspection.transaction.request_headers();
 
-    let log = log_of(request);
-    let rules = engine.program().rules();
-    let unread = has_body(request);
-    for event in transaction.events() {
-        // Such a rule has "nolog"; the engine reports it because of "multiMatch".
-        let quiet = matches!(event, Event::Rule(message) if !message.log);
-        if quiet || unread && is_body_error(event, rules) {
-            continue;
+    // When nginx has thrown the body away, a read is done at once, with nothing.
+    // SAFETY: the request is live.
+    if request.headers_in.content_length_n <= 0 && unsafe { waf_chunked(r) } == 0 {
+        // Rules on the arguments of the query are in phase 2 as well.
+        inspection.phase_2(request, &Ok(Body::default()));
+        return Ok(false);
+    }
+    // Now, because the rest of the body may never come.
+    inspection.log(request, true);
+    // SAFETY: the pool is live, and nginx has a place for each module in `ctx`.
+    unsafe {
+        let waiting = in_pool(request.pool, Some(inspection));
+        if waiting.is_null() {
+            return Err("no memory");
         }
-        let line = Line {
-            event,
-            rules,
-            uri: line.target,
-        };
+        *request.ctx.add(Module::module().ctx_index) = waiting;
+    }
+    Ok(true)
+}
+
+/// Runs phase 2 on the request that waited for its body.
+///
+/// # Safety
+///
+/// The request is live, and [`start`] gave `true` for it.
+unsafe fn finish(r: *const ngx_http_request_t) -> Result<(), &'static str> {
+    // SAFETY: the request is live.
+    let request = unsafe { &*r };
+    // SAFETY: `start` has put it there, and nothing else has a reference to it. nginx clears
+    // the contexts for another location only, and the phases stood still since then.
+    let waiting = unsafe {
+        let waiting = *request.ctx.add(Module::module().ctx_index);
+        waiting.cast::<Option<Inspection>>().as_mut()
+    };
+    // Taken out, to free it now and not when a slow backend is done.
+    let mut inspection = waiting.and_then(Option::take).ok_or("its state is gone")?;
+    #[cfg(feature = "test-panic")]
+    {
+        let target = RequestLine::new(request.request_line.as_bytes()).target;
+        assert!(!target.starts_with(b"/body-panic"), "a panic for the test");
+    }
+    // SAFETY: the request is live, and nginx does not run until this function is done.
+    let body = unsafe { body::read(request) };
+    if let Err(reason) = &body {
+        let text = format_args!("the body is not inspected: {reason}");
         // SAFETY: the log of a live request.
-        unsafe { write(log, NGX_LOG_WARN, format_args!("{line}")) };
+        unsafe { write(log_of(request), NGX_LOG_ERR, text) };
     }
-    if unread {
-        let text = format_args!("the request body is not inspected yet");
-        // SAFETY: as above.
-        unsafe { write(log, NGX_LOG_WARN, text) };
-    }
+    inspection.phase_2(request, &body);
     Ok(())
+}
+
+impl Inspection {
+    /// Runs phase 2, without a body when that could not be read, and logs the events.
+    fn phase_2(&mut self, request: &ngx_http_request_t, body: &Result<Body<'_>, &'static str>) {
+        let (bytes, cut): (&[u8], bool) = match body {
+            Ok(body) => (&body.bytes, body.cut),
+            Err(_) => (&[], false),
+        };
+        if cut {
+            self.transaction.body_cut();
+        }
+        self.transaction.request_body(bytes);
+        // A body of no bytes that nginx has read still has a buffer, which marks its end. One
+        // that nginx has thrown away has none.
+        // SAFETY: the request is live.
+        let read = !unsafe { waf_body(request) }.is_null();
+        let whole = body.is_ok() && !cut && (read || !has_body(request));
+        self.log(request, whole);
+    }
+
+    /// Logs the events that are not in the log yet. `whole` is whether the engine has the
+    /// body as the client sent it.
+    fn log(&mut self, request: &ngx_http_request_t, whole: bool) {
+        let rules = self.engine.program().rules();
+        let uri = RequestLine::new(request.request_line.as_bytes()).target;
+        let events = self.transaction.events();
+        for event in &events[self.logged..] {
+            // Such a rule has "nolog"; the engine reports it because of "multiMatch".
+            let quiet = matches!(event, Event::Rule(message) if !message.log);
+            if quiet || !whole && is_body_error(event, rules) {
+                continue;
+            }
+            let line = Line { event, rules, uri };
+            // SAFETY: the log of a live request.
+            unsafe { write(log_of(request), NGX_LOG_WARN, format_args!("{line}")) };
+        }
+        self.logged = events.len();
+    }
 }
 
 /// Whether this is the first call for the request; the next one gets `false`. An internal

@@ -5,7 +5,9 @@
 # Tests the module with a real nginx. The directives: what loads, what nginx -t refuses and
 # with which message, inheritance, and the memory of the master over reloads. The request
 # handler: what it logs for a request, that nginx serves the request in any case, also after
-# a failure in the module.
+# a failure in the module; and that it inspects the body, wherever nginx has put it.
+#
+# nginx needs http_v2, http_auth_request and http_dav.
 #
 #   ci/module-test.sh <nginx> <module.so> <directory of the CRS> <module.so with test-panic>
 set -euo pipefail
@@ -18,11 +20,12 @@ CRS="$(realpath -e -- "$3")"
 PANIC_SO="$(realpath -e -- "$4")"
 # shellcheck source=ci/tools/nginx-instance.sh
 source "$(dirname "${BASH_SOURCE[0]}")/tools/nginx-instance.sh"
+CLIENT="$(realpath -e -- "$(dirname "${BASH_SOURCE[0]}")/tools/live-client.py")"
 
 # Not directly in the prefix, so that a path from the wrong directory is not found.
 CONF="$WORK/etc/nginx.conf"
 RULES="$WORK/etc/rules.conf"
-mkdir "$WORK/etc" "$WORK/html"
+mkdir "$WORK/etc" "$WORK/html" "$WORK/dav"
 echo served >"$WORK/html/index.html"
 for name in page panic copy; do
     echo served >"$WORK/html/$name"
@@ -30,6 +33,7 @@ done
 # As root, the workers run as another user, who must be able to read the pages.
 chmod 711 "$WORK"
 chmod -R a+rX "$WORK/html"
+chmod 777 "$WORK/dav"
 
 fail() {
     echo "error: $*" >&2
@@ -246,6 +250,25 @@ request() {
     got="$(curl -sS --globoff --max-time 10 --unix-socket "$WORK/http.sock" -w '%{http_code}' \
         "$@" "http://localhost$path")" || fail "$what: no answer"
     [ "$got" = "served"$'\n'"$status" ] || fail "$what: got \"$got\", not status $status and the page"
+    logged "$what" "$ids" "$others"
+}
+
+# raw <what> <rule ids> <other messages> <status> <part>...: the same for a request that curl
+# cannot send, whose parts arrive one by one. The answer is not looked at.
+raw() {
+    local what="$1" ids="$2" others="$3" status="$4" got
+    shift 4
+    : >"$WORK/error.log"
+    got="$(python3 "$CLIENT" raw "$WORK/http.sock" "$@")" || fail "$what: no answer"
+    [ "${got##*$'\n'}" = "$status" ] || fail "$what: got \"$got\", not status $status"
+    logged "$what" "$ids" "$others"
+}
+
+# logged <what> <rule ids> <other messages>: the log has these, in this order, and nothing else
+# of the module, and nginx found no error of its own.
+logged() {
+    local what="$1" ids="$2" others="$3" got
+    ! grep -E '\[(alert|crit|emerg)\]' "$WORK/error.log" || fail "$what: nginx logged the above"
     got="$(sed -nE 's/.* waf: rule matched \[id "([0-9]+)"\].*/\1/p' "$WORK/error.log" | paste -sd ' ')"
     [ "$got" = "$ids" ] || fail "$what: rules \"$got\" in the log, not \"$ids\": $(grep waf: "$WORK/error.log")"
     # nginx adds the client and more to each line.
@@ -254,7 +277,19 @@ request() {
     echo "ok: $what"
 }
 
+# digits <count>: digits without a pattern that repeats, so that no part can be missing unseen.
+digits() {
+    local all
+    all="$(seq -s '' 30000)"
+    printf %s "${all:0:$1}"
+}
+sha1() {
+    printf %s "$1" | sha1sum | cut -d ' ' -f 1
+}
+
 echo "-- requests"
+# Rule 8 matches only when every byte of the field is there, in its place.
+wholes="$(sha1 0123456789) $(sha1 "$(digits 9000)") $(sha1 "$(digits 90000)")"
 cat >"$RULES" <<'RULES'
 SecRule ARGS "@contains attack" "id:1,phase:2,pass,log,msg:'in %{MATCHED_VAR_NAME}',logdata:'%{MATCHED_VAR}'"
 SecRule REQUEST_HEADERS:X-Test "@contains attack" "id:2,phase:1,pass,log"
@@ -264,9 +299,17 @@ SecRule REQUEST_HEADERS:Content-Type "@contains json" "id:5,phase:1,pass,nolog,c
 SecRule REQUEST_HEADERS:Content-Type "@contains xml" "id:6,phase:1,pass,nolog,ctl:requestBodyProcessor=XML"
 SecRule REQBODY_ERROR "!@eq 0" "id:7,phase:2,pass,log,msg:'failed to parse the body'"
 RULES
+cat >>"$RULES" <<RULES
+SecRule ARGS:whole "@pm $wholes" "id:8,phase:2,pass,log,t:none,t:sha1,t:hexEncode"
+SecRule TX:waf_inbound_data_error "@eq 1" "id:9,phase:2,pass,log"
+RULES
 conf "waf_rules_file rules.conf;
-server { listen unix:$WORK/up.sock; location / { return 200 'served\n'; } }
+client_max_body_size 20m;
+server { listen unix:$WORK/up.sock; location / { return 200 'served\n'; }
+location = /nope { return 404; }
+location /saved { client_body_in_file_only on; client_body_temp_path $WORK/saved; proxy_pass http://unix:$WORK/up.sock:/; } }
 server { listen unix:$WORK/http.sock; waf on;
+http2 on;
 location / { add_header X-Id \$request_id; }
 location /off { waf off; alias $WORK/html/page; }
 location /gone { error_page 404 /page; }
@@ -274,12 +317,41 @@ location /gone-off { waf off; error_page 404 /page; }
 location /mirrored { waf off; alias $WORK/html/page; mirror /copy; }
 location /mirrored-on { alias $WORK/html/page; mirror /copy; }
 location /proxy { proxy_pass http://unix:$WORK/up.sock; }
+location /proxy-off { waf off; proxy_pass http://unix:$WORK/up.sock; }
+location /saved { proxy_pass http://unix:$WORK/up.sock; }
+location /file { client_body_in_file_only clean; proxy_pass http://unix:$WORK/up.sock; }
+location /body-panic { proxy_pass http://unix:$WORK/up.sock; }
+location /denied { error_page 403 /page; return 403; }
+location /changed { waf off; alias $WORK/html/page; error_page 412 /page; }
+location /mirror-body { mirror /copy; proxy_pass http://unix:$WORK/up.sock; }
+location /mirror-off { waf off; mirror /copy; proxy_pass http://unix:$WORK/up.sock; }
+location /copy-body { internal; proxy_pass http://unix:$WORK/up.sock; }
+location /authorised { auth_request /auth; proxy_pass http://unix:$WORK/up.sock; }
+location = /auth { internal; proxy_pass_request_body off; proxy_set_header Content-Length '';
+proxy_pass http://unix:$WORK/up.sock; }
+location /unauthorised { auth_request /no; proxy_pass http://unix:$WORK/up.sock; }
+location = /no { internal; return 403; }
+location /stream { proxy_request_buffering off; proxy_http_version 1.1; proxy_pass http://unix:$WORK/up.sock; }
+location /dav-kept/ { alias $WORK/dav/; dav_methods PUT; client_body_in_file_only on; }
+location /kept { client_body_in_file_only on; client_body_temp_path $WORK/kept; try_files /none @kept; }
+location @kept { proxy_pass http://unix:$WORK/up.sock; }
+location /small { client_max_body_size 8; alias $WORK/html/page; }
+location /dav/ { alias $WORK/dav/; dav_methods PUT; }
+location /then-on { waf off; client_body_in_file_only clean; proxy_intercept_errors on;
+proxy_pass http://unix:$WORK/up.sock:/nope; error_page 404 /proxy; }
+location /part { waf off; proxy_request_buffering off; proxy_http_version 1.1;
+proxy_pass http://unix:$WORK/refused.sock; error_page 502 /page; }
 }"
+# A socket that nobody listens on.
+python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$WORK/refused.sock"
+chmod 666 "$WORK/refused.sock"
 want 'the rules of this test' 0
 ! grep -q waf: <<<"$output" || fail "a rule was skipped: $output"
 start
+# Before any request that could leave a descriptor behind.
+sleep 0.5
+descriptors="$(fds)"
 
-unread='the request body is not inspected yet'
 request 'an ordinary request' '' '' 200 '/page?q=hello'
 request 'an attack in the query' '1' '' 200 '/page?q=attack'
 request 'an attack where waf is off' '' '' 200 '/off?q=attack'
@@ -307,13 +379,182 @@ curl -sS --fail --max-time 10 --unix-socket "$WORK/http.sock" 'http://localhost/
 grep -F 'waf:' "$WORK/error.log" | grep -qF '[uri "/mirrored-on?' || fail "a subrequest was inspected"
 echo "ok: a subrequest is not inspected"
 
-request 'a body with a length' '1' "$unread" 200 '/proxy?q=attack' --data a=1
-request 'a chunked body' '1' "$unread" 200 '/proxy?q=attack' -H 'Transfer-Encoding: chunked' --data a=1
+echo "-- bodies"
+form_type=(-H 'Content-Type: application/x-www-form-urlencoded')
+json=(-H 'Content-Type: application/json')
+xml=(-H 'Content-Type: text/xml')
+chunked=(-H 'Transfer-Encoding: chunked')
+bad_body='not inspected in full [flag "waf_body_error"]'
+request 'a form' '' '' 200 /proxy --data a=1
+request 'an attack in a form' '1' '' 200 /proxy --data 'a=1&b=attack'
+grep -qF '[msg "in ARGS:b"] [data "attack"] [uri "/proxy"]' "$WORK/error.log" ||
+    fail "the line is not as expected: $(cat "$WORK/error.log")"
+request 'an attack in the query, with a form' '1' '' 200 '/proxy?q=attack' --data a=1
+request 'an attack in a header, with a form' '2 1' '' 200 /proxy -H 'X-Test: attack' --data a=attack
+request 'a chunked form' '' '' 200 /proxy "${chunked[@]}" --data a=1
+request 'an attack in a chunked form' '1' '' 200 /proxy "${chunked[@]}" --data a=attack
 request 'an empty body' '' '' 200 /proxy --data ''
-request 'a JSON body' '' "$unread" 200 /proxy -H 'Content-Type: application/json' --data '{"a":1}'
-request 'an XML body' '1' "$unread" 200 '/proxy?q=attack' -H 'Content-Type: text/xml' --data '<a>1</a>'
-request 'a multipart body' '' "$unread" 200 /proxy -F a=1
+request 'an empty chunked body' '1' '' 200 '/proxy?q=attack' "${chunked[@]}" --data ''
+request 'a JSON body' '' '' 200 /proxy "${json[@]}" --data '{"a":1}'
+request 'an attack in a JSON body' '1' '' 200 /proxy "${json[@]}" --data '{"a":["b","attack"]}'
+request 'a JSON body with an error' '7' "$bad_body [uri \"/proxy\"]" 200 /proxy "${json[@]}" --data '{"a":'
+request 'an XML body' '' '' 200 /proxy "${xml[@]}" --data '<a>1</a>'
+empty=(-H 'Content-Type: text/xml' "${chunked[@]}" --data '')
+request 'an empty chunked XML body' '7' "$bad_body [uri \"/proxy\"]" 200 /proxy "${empty[@]}"
+request 'the same with client_body_in_file_only' '7' "$bad_body [uri \"/file\"]" 200 /file "${empty[@]}"
+request 'a multipart body' '' '' 200 /proxy -F a=1
+request 'an attack in a multipart body' '1' '' 200 /proxy -F a=1 -F b=attack
+request 'a form where waf is off' '' '' 200 /proxy-off --data a=attack
+
+buffered='a client request body is buffered to a temporary file'
+# nginx has the start of this one in the buffer of the headers and the rest in another.
+printf 'whole=%s&a=attack' "$(digits 9000)" >"$WORK/two"
+request 'a body in two buffers' '1 8' '' 200 /proxy --data-binary "@$WORK/two"
+! grep -qF "$buffered" "$WORK/error.log" || fail "this body was in a file"
+printf 'whole=%s&a=attack' "$(digits 90000)" >"$WORK/long"
+request 'a body in a temporary file' '1 8' '' 200 /saved --data-binary "@$WORK/long"
+grep -qF "$buffered" "$WORK/error.log" || fail "this body was not in a file"
+find "$WORK/saved" -type f -exec cat {} + | cmp - "$WORK/long" || fail "the backend got another body"
+request 'a chunked body in a temporary file' '1 8' '' 200 /proxy "${chunked[@]}" --data-binary "@$WORK/long"
+request 'client_body_in_file_only' '1' '' 200 /file --data a=attack
+
+# upload <size> <text after the file>: a multipart body of this size, a file and then the text.
+upload() {
+    local head
+    head=$'--b\r\nContent-Disposition: form-data; name="f"; filename="f"\r\n\r\n'
+    printf %s "$head"
+    head -c "$(($1 - ${#head} - ${#2}))" /dev/zero | tr '\0' x
+    printf %s "$2"
+}
+BODY_LIMIT=13107200
+field=$'\r\n--b\r\nContent-Disposition: form-data; name="a"\r\n\r\nattack\r\n--b--\r\n'
+multipart=(-H 'Content-Type: multipart/form-data; boundary=b' --data-binary "@$WORK/upload")
+cut='not inspected in full [flag "waf_inbound_data_error"] [uri "/proxy"]'
+upload "$BODY_LIMIT" "$field" >"$WORK/upload"
+request 'an attack at the end of the longest body' '1' '' 200 /proxy "${multipart[@]}"
+upload "$((BODY_LIMIT + 1))" "$field" >"$WORK/upload"
+# The parser gives the rules no part of a body without an end, as libmodsecurity 3.0.19.
+request 'a body one byte longer than that' '9' "$cut" 200 /proxy "${multipart[@]}"
+upload "$((BODY_LIMIT + ${#field}))" "$field" >"$WORK/upload"
+request 'an attack after the limit' '9' "$cut" 200 /proxy "${multipart[@]}"
+
+# A form over 131072 bytes is not split into arguments, as in libmodsecurity 3.0.19.
+NO_FILES_LIMIT=131072
+# form <size>: a form of this size whose last argument is an attack.
+form_of() {
+    printf 'p='
+    head -c "$(($1 - 11))" /dev/zero | tr '\0' x
+    printf '&a=attack'
+}
+form_of "$NO_FILES_LIMIT" >"$WORK/form"
+request 'an attack at the end of the longest form' '1' '' 200 /proxy --data-binary "@$WORK/form"
+form_of "$((NO_FILES_LIMIT + 1))" >"$WORK/form"
+request 'a form one byte longer than that' '7 9' "$cut" 200 /proxy --data-binary "@$WORK/form"
+
+# With one connection: nginx reads the second request when it has let go of the first.
+: >"$WORK/error.log"
+curl -sS --fail --max-time 10 --unix-socket "$WORK/http.sock" --data a=attack \
+    'http://localhost/proxy' 'http://localhost/proxy' >"$WORK/answers" || fail "two bodies: no answer"
+[ "$(uniq -c "$WORK/answers" | xargs)" = '2 served' ] || fail "two bodies: $(cat "$WORK/answers")"
+logged 'two bodies over one connection' '1 1' ''
+
+post='POST /proxy?q=attack HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nX-Test: attack\r\n'
+form='Content-Type: application/x-www-form-urlencoded\r\n'
+# Without the attack in the query, so that rule 1 needs the last byte of the body.
+raw 'a body in three parts' '2 1 8' '' 200 "${post/\?q=attack/}${form}Content-Length: 25\r\n\r\n" 'whole=01234' '56789&a=attac' k
+# Without the module nginx throws this body away and serves the page.
+raw 'a chunked body over client_max_body_size' '2' '' 413 \
+    "${post/proxy/small}${form}Transfer-Encoding: chunked\r\n\r\n9\r\na=1234567\r\n0\r\n\r\n"
+raw 'an error in a chunked body' '2' '' 400 "$post${form}Transfer-Encoding: chunked\r\n\r\n" '3\r\na=1\r\n' 'x\r\n'
+raw 'the same at once' '2' '' 400 "$post${form}Transfer-Encoding: chunked\r\n\r\n3\r\na=1\r\nx\r\n"
+: >"$WORK/error.log"
+python3 "$CLIENT" raw "$WORK/http.sock" --leave "$post${form}Content-Length: 24\r\n\r\n" a=attack
+wait_for 1 'client prematurely closed connection'
+logged 'a client that leaves before the end of its body' '2' ''
+
+# "return 403" leaves the body where it is, so waf still gets it in the location of the error page.
+request 'an error page, with a body' '1' '' 403 /denied --data a=attack
+request 'an error page, with a chunked body' '1' '' 403 /denied "${chunked[@]}" --data a=attack
+request 'an error page, with a chunked JSON body' '' '' 403 /denied "${chunked[@]}" "${json[@]}" --data '{"a":1}'
+request 'an error page, with a chunked XML body' '' '' 403 /denied "${chunked[@]}" "${xml[@]}" --data '<a>1</a>'
+# Here nginx throws the body away for the file, then finds that the file is not the one of
+# If-Match. An empty body is an error for the XML parser, but the client did not send that.
+thrown_away=(-X GET -H 'If-Match: "x"' "${xml[@]}" --data '<a>1</a>')
+request 'a body that was thrown away' '1' '' 412 '/changed?q=attack' "${thrown_away[@]}"
+request 'a chunked body that was thrown away' '1' '' 412 '/changed?q=attack' "${thrown_away[@]}" "${chunked[@]}"
+request 'an HTTP/2 body that was thrown away' '1' '' 412 '/changed?q=attack' "${thrown_away[@]}" --http2-prior-knowledge
 request 'a path that is only special in the other module' '1' '' 200 '/panic?q=attack'
+
+echo "-- bodies, other ways to get or pass them on"
+h2=(--http2-prior-knowledge)
+request 'an HTTP/2 form' '' '' 200 /proxy "${h2[@]}" --data a=1
+request 'an attack in an HTTP/2 form' '1' '' 200 /proxy "${h2[@]}" --data a=attack
+# curl sends what it reads from a pipe without its length.
+printf 'a=attack' | request 'an HTTP/2 body without a length' '1' '' 200 /proxy "${h2[@]}" "${form_type[@]}" -X POST -T -
+: >"$WORK/error.log"
+python3 "$CLIENT" h2-short "$WORK/http.sock" '/proxy?show=1' 100 a=attack
+wait_for 1 'client prematurely closed stream'
+logged 'an HTTP/2 body shorter than its length' '4' ''
+
+request 'mirror, with waf on' '1' '' 200 /mirror-body --data a=attack
+request 'mirror, with waf off' '' '' 200 /mirror-off --data a=attack
+request 'auth_request' '1' '' 200 /authorised --data a=attack
+# The body is read before the access phase.
+raw 'auth_request that refuses' '1' '' 403 \
+    "POST /unauthorised HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n${form}Content-Length: 8\r\n\r\n" 'a=att' ack
+request 'proxy_request_buffering off' '1' '' 200 /stream --data a=attack
+request 'proxy_request_buffering off, a long chunked body' '1 8' '' 200 /stream "${chunked[@]}" --data-binary "@$WORK/long"
+
+# put <what> <rule ids> <file> [<location>]: dav makes the file from the body, which was inspected.
+put() {
+    local what="$1" ids="$2" source="$3" place="${4:-dav}" got
+    fresh_log
+    got="$(curl -sS --max-time 10 --unix-socket "$WORK/http.sock" -X PUT "${form_type[@]}" \
+        --data-binary "@$source" -o /dev/null -w '%{http_code}' "http://localhost/$place/file")" || fail "$what: no answer"
+    [[ $got == 20[14] ]] || fail "$what: status $got"
+    cmp "$source" "$WORK/dav/file" || fail "$what: the file is not the body"
+    logged "$what" "$ids" ''
+    rm "$WORK/dav/file"
+}
+printf 'a=attack' >"$WORK/put"
+put 'PUT with dav' '1' "$WORK/put"
+put 'PUT with dav, a long body' '1 8' "$WORK/long"
+
+put 'PUT with dav and client_body_in_file_only' '1' "$WORK/put" dav-kept
+request 'a PUT whose file must stay' '1' '' 200 /kept -X PUT --data a=attack
+find "$WORK/kept" -type f -exec cat {} + | cmp - "$WORK/put" || fail "its file did not stay"
+
+# A PUT that no module takes. Its temporary file is for the worker only, and does not stay.
+: >"$WORK/error.log"
+{
+    cat "$WORK/long"
+    for _ in {1..100}; do
+        mode="$(find "$WORK/client_body" -type f -printf '%m')"
+        [ -z "$mode" ] || break
+        sleep 0.05
+    done
+    echo "$mode" >"$WORK/mode"
+} | curl -sS --max-time 20 --unix-socket "$WORK/http.sock" -X PUT "${form_type[@]}" -T - \
+    -o /dev/null -w '%{http_code}' http://localhost/page >"$WORK/status" || fail "a PUT without dav: no answer"
+[ "$(cat "$WORK/status")" = 405 ] || fail "a PUT without dav: status $(cat "$WORK/status")"
+[ "$(cat "$WORK/mode")" = 600 ] || fail "a PUT without dav: the mode of its file is \"$(cat "$WORK/mode")\""
+[ -z "$(find "$WORK/client_body" -type f)" ] || fail "a PUT without dav: its file is still there"
+logged 'a PUT without dav' '1 8' ''
+
+# The first location passed the body to a backend. nginx still has the file open for the
+# error page, so it is inspected there.
+request 'a body in a file, then an error page with waf' '1' '' 404 '/then-on' --data a=attack
+grep -qF "$buffered" "$WORK/error.log" || fail "this body was not in a file"
+
+# Here nginx has only the start of the body: the first location did not wait for the rest, and
+# its backend refused the connection. That start is not a JSON body with an error.
+raw 'a part of a body, then an error page with waf' '1' '' 502 \
+    'POST /part?q=attack HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 7\r\n\r\n{"a":' '1}'
+grep -qF 'Connection refused' "$WORK/error.log" || fail "the backend did not refuse the connection"
+
+now="$(settled_fds "$descriptors")"
+[ "$now" -eq "$descriptors" ] || fail "$now open descriptors, $descriptors before"
+echo "ok: the workers have the same $descriptors descriptors as before"
 stop_nginx
 
 echo "-- failures in the module"
@@ -326,6 +567,28 @@ use_module "$PANIC_SO"
 start
 request 'a panic' '' 'not inspected: internal error, see the message on stderr' 200 '/panic?q=attack'
 request 'the request after a panic' '1' '' 200 '/page?q=attack'
+request 'a panic after the body was read' '2' 'not inspected: internal error, see the message on stderr' 200 \
+    /body-panic -H 'X-Test: attack' --data a=attack
+request 'the body after a panic' '1' '' 200 /proxy --data a=attack
+stop_nginx
+
+# The module that cannot read the temporary file of a body: its reads come from here.
+sed 's/ngx_read_file\x00/ngx_read_filX\x00/g' "$SHIPPED_SO" >"$WORK/unreadable.so"
+cc -shared -fPIC -x c - -o "$WORK/no_read.so" <<'C'
+#include <sys/types.h>
+ssize_t ngx_read_filX(void *file, void *buf, size_t size, off_t offset);
+ssize_t ngx_read_filX(void *file, void *buf, size_t size, off_t offset)
+{
+    (void) file; (void) buf; (void) size; (void) offset;
+    return -1;
+}
+C
+use_module "$WORK/unreadable.so"
+LD_PRELOAD="$WORK/no_read.so" start
+# The query is still in phase 2, and the backend gets the body.
+request 'a temporary file that cannot be read' '1' \
+    'the body is not inspected: cannot read its temporary file' 200 \
+    '/saved?q=attack' --data-binary "@$WORK/long"
 stop_nginx
 
 # The module without memory for a request: its call for no bytes gets nothing.
@@ -346,7 +609,12 @@ stop_nginx
 MODULE_SO="$SHIPPED_SO"
 
 echo "-- the CRS, and reloads"
-printf 'Include %s/crs-setup.conf.example\nInclude %s/rules/*.conf\n' "$CRS" "$CRS" >"$RULES"
+# The first rule is in the recommended configuration of libmodsecurity, not in the CRS.
+cat >"$RULES" <<RULES
+SecRule REQUEST_HEADERS:Content-Type "@rx ^application/json" "id:200001,phase:1,t:none,t:lowercase,pass,nolog,ctl:requestBodyProcessor=JSON"
+Include $CRS/crs-setup.conf.example
+Include $CRS/rules/*.conf
+RULES
 server 'waf on; waf_rules_file rules.conf;
 location /page { waf off; }
 location /other { waf_rules_file rules.conf; alias '"$WORK"'/html/page; }
@@ -355,15 +623,24 @@ server { listen unix:'"$WORK"'/up.sock; location / { return 200 "served\n"; }'
 want 'the CRS' 0 "\[warn\] .*waf: $RULES: skipped [0-9]+ of [0-9]+ SecRule "
 start
 request 'the CRS, an ordinary request' '' '' 200 '/other?q=hello'
-request 'the CRS, an ordinary form' '' "$unread" 200 '/proxy?q=hello' --data a=1
-request 'the CRS, an ordinary JSON body' '' "$unread" 200 /proxy -H 'Content-Type: application/json' --data '{"a":1}'
-request 'the CRS, an ordinary multipart body' '' "$unread" 200 /proxy -F a=1
-fresh_log
-[ "$(get '/other?q=%3Cscript%3Ealert(1)%3C/script%3E')" = served ] || fail "the CRS: an attack is not served"
-grep -qF ' waf: rule matched [id "941100"]' "$WORK/error.log" ||
-    grep -qF ' waf: rule matched [id "941110"]' "$WORK/error.log" ||
-    fail "the CRS does not see the script: $(cat "$WORK/error.log")"
-echo "ok: the CRS, a script in the query"
+request 'the CRS, an ordinary form' '' '' 200 '/proxy?q=hello' --data a=1
+request 'the CRS, an ordinary JSON body' '' '' 200 /proxy "${json[@]}" --data '{"a":1}'
+request 'the CRS, an ordinary multipart body' '' '' 200 /proxy -F a=1
+# script <where> <path> <curl option>...: the CRS sees the attack, and it is served.
+script() {
+    local where="$1" path="$2"
+    shift 2
+    : >"$WORK/error.log"
+    [ "$(curl -sS --fail --max-time 10 --unix-socket "$WORK/http.sock" "$@" "http://localhost$path")" = served ] ||
+        fail "the CRS: an attack in $where is not served"
+    grep -qE ' waf: rule matched \[id "9411[01]0"\]' "$WORK/error.log" ||
+        fail "the CRS does not see the script in $where: $(cat "$WORK/error.log")"
+    echo "ok: the CRS, a script in $where"
+}
+script 'the query' '/other?q=%3Cscript%3Ealert(1)%3C/script%3E'
+script 'a form' /proxy --data 'a=%3Cscript%3Ealert(1)%3C/script%3E'
+script 'a JSON body' /proxy "${json[@]}" --data '{"a":"<script>alert(1)</script>"}'
+script 'a multipart body' /proxy --form-string 'a=<script>alert(1)</script>'
 stop_nginx
 if grep -E '\[(alert|crit|emerg)\]' "$WORK/error.log"; then
     fail "nginx logged the above"
