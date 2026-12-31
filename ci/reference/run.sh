@@ -154,9 +154,10 @@ generate_body() {
     done
 }
 
-# Same files with the same content, the hand-written ones aside.
+# Same files with the same content. Left out: the hand-written ones, and op-crs/, which
+# has its own generate.py.
 same_vectors() {
-    diff -r -q -x FORMAT -x known-differences "$1" "$2"
+    diff -r -q -x FORMAT -x known-differences -x op-crs "$1" "$2"
 }
 
 check_used() {
