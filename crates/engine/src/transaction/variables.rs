@@ -198,7 +198,7 @@ impl<'b> Body<'b> {
         body.multipart = processor == Processor::Multipart;
         body.json = processor == Processor::Json;
         let content_type = if body.multipart {
-            content_type(request)
+            request.content_type().to_vec()
         } else {
             Vec::new()
         };
@@ -288,17 +288,6 @@ impl<'b> Body<'b> {
             }
         }
     }
-}
-
-/// The first Content-Type header. When another one chose the body type, a body without the
-/// boundary of the first is an error, which [`Flag::BodyError`] tells.
-fn content_type(request: &Request) -> Vec<u8> {
-    let headers = request.view(b"").values(Var::RequestHeaders);
-    let mut found = headers
-        .into_iter()
-        .flatten()
-        .filter(|header| header.name.eq_ignore_ascii_case(b"content-type"));
-    found.next().map_or_else(Vec::new, |h| h.value.to_vec())
 }
 
 /// `ARGS:a`, or only the name of the variable when it is not a collection or without a

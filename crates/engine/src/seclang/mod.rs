@@ -26,6 +26,9 @@
 //! - A `ctl:ruleRemoveById` that finds only `SecAction`s, and no id of a skipped rule, is
 //!   reported. There it removes nothing either, in silence.
 //! - The ends of an id range compare as numbers, not as text.
+//! - An id range in `SecRuleUpdateTargetById` and `ctl:ruleRemoveTargetById` changes the
+//!   targets of its first id only, as there, and is reported. A range whose end is lower
+//!   than its start is an error. There it is read as its start.
 //! - Blanks around the variables of a quoted list are allowed. There they are an error.
 //! - `ARGS:ab|!ARGS:/a/` leaves out `ab`. There an exclusion by regular expression in the
 //!   rule itself does not count for a variable that the rule names in full.

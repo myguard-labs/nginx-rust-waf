@@ -54,7 +54,7 @@ bench gets detention.
   file and line.
 - [`request`](../crates/engine/src/request/mod.rs) gives the values of a request
   head as rules see them: URI, headers, cookies and arguments. What is over a
-  limit is left out and sets a flag.
+  limit is left out and sets a flag. A second `Content-Type` sets a flag too.
 - [`seclang`](../crates/engine/src/seclang/mod.rs) parses and loads SecLang
   rules. A rule whose macro selects by a regular expression (`%{tx./re/}`) is
   skipped and reported.

@@ -624,6 +624,27 @@ fn capture_and_multi_match_as_default_actions_are_reported() {
 }
 
 #[test]
+fn a_target_change_for_an_id_range_is_reported_once_and_a_removal_is_not() {
+    let loaded = loaded(
+        "SecRule ARGS \"@rx a\" \"id:1,phase:2,pass\"\n\
+         SecRule ARGS \"@rx a\" \"id:2,phase:2,pass\"\n\
+         SecRuleUpdateTargetById 1-2 \"!ARGS:a|!ARGS:b\"\n\
+         SecAction \"id:3,phase:1,pass,ctl:ruleRemoveTargetById=1-2;ARGS:c\"\n\
+         SecRuleUpdateTargetById 2-2 \"!ARGS:d\"\n\
+         SecRuleRemoveById 1-2\n",
+    );
+    // The removal takes both rules, so the ctl finds no target of rule 1 any more.
+    let range = "id range 1-2 only changes the targets of its first id, as in 3.0.19";
+    assert_eq!(
+        reports(&loaded),
+        [
+            format!("main.conf:3: skipped: {range}"),
+            format!("main.conf:4: skipped: {range}"),
+        ]
+    );
+}
+
+#[test]
 fn every_removal_without_a_rule_is_reported() {
     let loaded = loaded(
         "SecRule ARGS \"@rx a\" \"id:1,phase:2,pass\"\n\

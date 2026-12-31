@@ -138,7 +138,7 @@ SecRule REQUEST_HEADERS:/^x-/ "@rx a" "id:3,phase:1,pass""#,
     assert!(program.refused()[0].reason.starts_with("key /(a)"));
 }
 
-/// `SecRuleUpdateTargetById` can give one expression to every rule.
+/// An update by tag can give one expression to every rule.
 #[test]
 fn a_refused_key_expression_of_an_update_is_compiled_once() {
     const RULES: usize = 100;
@@ -146,10 +146,10 @@ fn a_refused_key_expression_of_an_update_is_compiled_once() {
     let key = format!("(?:[ab]{{1000}}){{200}}{}", "c".repeat(1000));
     let mut text = String::new();
     for id in 1..=RULES {
-        writeln!(text, r#"SecRule ARGS "@rx a" "id:{id},phase:2,pass""#).unwrap();
+        writeln!(text, r#"SecRule ARGS "@rx a" "id:{id},phase:2,pass,tag:t""#).unwrap();
     }
-    writeln!(text, r#"SecRule TX:a "@rx a" "id:9000,phase:2,pass""#).unwrap();
-    writeln!(text, r#"SecRuleUpdateTargetById 1-9000 "!ARGS:/{key}/""#).unwrap();
+    writeln!(text, r#"SecRule TX:a "@rx a" "id:9000,phase:2,pass,tag:t""#).unwrap();
+    writeln!(text, r#"SecRuleUpdateTargetByTag t "!ARGS:/{key}/""#).unwrap();
     let program = program(&text);
 
     // Each rule is reported at its own line. The one without ARGS has no use for the key.
