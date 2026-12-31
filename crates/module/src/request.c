@@ -10,11 +10,15 @@
 #include <ngx_core.h>
 #include <ngx_http.h>
 
+int64_t waf_seconds(void);
 ngx_uint_t waf_chunked(const ngx_http_request_t *r);
 ngx_str_t waf_variable(ngx_http_request_t *r, ngx_uint_t index);
 void waf_body_for_put(ngx_http_request_t *r);
 const ngx_chain_t *waf_body(const ngx_http_request_t *r);
 ngx_uint_t waf_in_file(const ngx_buf_t *buf);
+
+/* The cached time of nginx, which it updates in the event loop. */
+int64_t waf_seconds(void) { return (int64_t)ngx_time(); }
 
 /* Whether a body comes without its length. nginx sets this for HTTP/2 and HTTP/3 too. */
 ngx_uint_t waf_chunked(const ngx_http_request_t *r) { return r->headers_in.chunked; }

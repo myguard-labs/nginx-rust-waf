@@ -13,6 +13,8 @@ mod conf;
 mod disk;
 mod event;
 mod handler;
+mod limit;
+mod rate;
 mod request;
 mod request_line;
 mod text;
@@ -111,6 +113,7 @@ pub static mut ngx_http_waf_module: ngx_module_t = ngx_module_t {
     ctx: ptr::addr_of!(CTX).cast_mut().cast(),
     commands: ptr::addr_of_mut!(COMMANDS).cast(),
     type_: NGX_HTTP_MODULE as _,
+    exit_process: Some(limit::exit_process),
     ..ngx_module_t::default()
 };
 

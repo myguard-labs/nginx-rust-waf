@@ -132,6 +132,11 @@ waf: rule matched [id "942100"] [msg "..."] [data "..."] [uri "/page?q=..."]
 - Quotes, backslashes and all bytes that are not printable ASCII are escaped.
   Texts are cut, with `...` after them: `msg` at 300 bytes, `data` at 700 and `uri`
   at 400.
+- A worker writes at most 500 lines about requests in a second, of every level.
+  It counts the lines over that and logs their number with the first line of a
+  later second or, in the main error log, when it ends. The level is `error`, or
+  that of the log when it takes only more severe lines. Lines about the
+  configuration have no limit.
 - nginx adds the client, the server, the request and the host behind it, and does
   not escape quotes in them. Read the first field of a name, not the last.
 - `UNIQUE_ID` in the rules is nginx's `$request_id`, which an access log can have

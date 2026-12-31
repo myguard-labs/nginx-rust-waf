@@ -385,6 +385,7 @@ stage_module_test() {
     cargo test --locked --package "$MODULE"
     cargo build --locked --package "$MODULE" --features test-panic
     ./ci/module-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR" "$PANIC_SO"
+    ./ci/module-log-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
 }
 
 # Requests over HTTP/1.1 and HTTP/2: the answer and the rule ids in the log.

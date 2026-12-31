@@ -31,6 +31,7 @@ use waf_engine::transaction::{Engine, Event, Transaction};
 use crate::body::{self, Body};
 use crate::conf::{Location, Switch};
 use crate::event::{Line, is_body_error};
+use crate::limit;
 use crate::request::{waf_body, waf_body_for_put, waf_chunked, waf_variable};
 use crate::request_line::RequestLine;
 use crate::{Module, contained, in_pool};
@@ -311,13 +312,16 @@ fn log_of(request: &ngx_http_request_t) -> *mut ngx_log_t {
     unsafe { (*request.connection).log }
 }
 
-/// Writes a line to the error log. Not inlined: the macro puts a buffer of 2 KiB on the stack
-/// of its function.
+/// Writes a line to the error log, within the limit of lines per second. Not inlined: the
+/// macro puts a buffer of 2 KiB on the stack of its function.
 ///
 /// # Safety
 ///
 /// `log` is live.
 #[inline(never)]
 unsafe fn write(log: *mut ngx_log_t, level: ngx_uint_t, text: fmt::Arguments<'_>) {
-    ngx_log_error!(level, log, "waf: {text}");
+    // SAFETY: the log is live, says the caller.
+    if unsafe { limit::admit(log, level) } {
+        ngx_log_error!(level, log, "waf: {text}");
+    }
 }
