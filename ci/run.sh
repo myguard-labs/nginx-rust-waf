@@ -9,16 +9,19 @@
 #
 # Stages: fmt, lint, selftest, deny, engine-deps, unit, bench-build, fuzz-replay,
 # selftest-fuzz, cross-engine, nginx, nginx-werror, clippy, build, symbols, load,
-# module-test. Not run without their name: fuzz, unit-i686, coverage, regression, nginx-pin.
+# module-test, live-test. Not run without their name: fuzz, unit-i686, coverage,
+# regression, nginx-pin.
 # regression runs the CRS regression cases against libmodsecurity (ci/regression).
-# unit, unit-i686, coverage and module-test fetch the pinned CRS and set WAF_CRS_DIR to it.
+# unit, unit-i686, coverage, module-test and live-test fetch the pinned CRS and set
+# WAF_CRS_DIR to it.
 # WAF_CC=clang builds nginx and the module with that compiler, in directories of their own.
 # cross-engine compiles the engine for Windows and FreeBSD (install-tools.sh cross).
 # The fuzz stages need the pinned nightly. fuzz runs each target for FUZZ_SECONDS (60);
 # FUZZ_TIMEOUT (10) is the limit in seconds for one input. A target's output stays in
 # .build/fuzz-logs/, because it has the failing input; FUZZ_SHOW_OUTPUT=1 prints it.
-# nginx-werror, clippy, build, load and module-test need the nginx stage first, symbols, load
-# and module-test the build.
+# nginx-werror, clippy, build, load, module-test and live-test need the nginx stage first;
+# symbols, load, module-test and live-test the build. live-test needs python3 and a curl
+# with HTTP/2.
 # lint is lint-shellcheck, -yamllint, -actionlint, -zizmor, -workflows, -gitleaks and
 # -codespell, which can be named too. clippy-engine needs no nginx.
 # ci/install-tools.sh installs what a stage needs.
@@ -42,6 +45,7 @@ if [ -n "$WAF_CC" ]; then
     export CC="$WAF_CC" CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$WAF_CC"
 fi
 MODULE_SO="${MODULE_SO:-$CARGO_TARGET_DIR/release/libngx_http_waf_module.so}"
+PANIC_SO="$CARGO_TARGET_DIR/debug/libngx_http_waf_module.so"
 NGINX_DIR="$ROOT/.build/nginx-$NGINX_MAINLINE${WAF_CC:+-$WAF_CC}"
 export NGINX_BUILD_DIR="$NGINX_DIR/objs"
 
@@ -272,7 +276,9 @@ stage_nginx() {
     mkdir -p "$ROOT/.build"
     (
         local tarball="$ROOT/.build/nginx-$NGINX_MAINLINE.tar.gz"
-        local stamp="$NGINX_MAINLINE_SHA256 --with-compat"
+        # The live test uses HTTP/2 and subrequests.
+        local options=(--with-compat --with-http_v2_module --with-http_addition_module)
+        local stamp="$NGINX_MAINLINE_SHA256 ${options[*]}"
         # One at a time, also with nginx-pin: they share the download.
         flock 9
         if [ ! -f "$tarball" ]; then
@@ -292,7 +298,7 @@ stage_nginx() {
         rm -rf "${NGINX_DIR:?}"
         mkdir -p "$NGINX_DIR"
         tar -xzf "$tarball" -C "$NGINX_DIR" --strip-components=1
-        (cd "$NGINX_DIR" && ./configure --with-compat ${WAF_CC:+"--with-cc=$WAF_CC"} >configure.log)
+        (cd "$NGINX_DIR" && ./configure "${options[@]}" ${WAF_CC:+"--with-cc=$WAF_CC"} >configure.log)
         make -C "$NGINX_DIR" -j"$CARGO_BUILD_JOBS" >"$NGINX_DIR/make.log"
         echo "$stamp" >"$NGINX_DIR/.stamp"
     ) 9>"$ROOT/.build/nginx.lock"
@@ -363,15 +369,23 @@ stage_load() {
     ./ci/load-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
 }
 
-# The directives: first the parts that need no nginx, then a real one.
+# First the parts that need no nginx, then a real one. The second module is one that can be
+# made to panic; its debug build also checks the preconditions of the unsafe code.
 stage_module_test() {
     use_crs
     cargo test --locked --package "$MODULE"
-    ./ci/module-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR"
+    cargo build --locked --package "$MODULE" --features test-panic
+    ./ci/module-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR" "$PANIC_SO"
+}
+
+# Requests over HTTP/1.1 and HTTP/2: the answer and the rule ids in the log.
+stage_live_test() {
+    use_crs
+    ./ci/module-live-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR" detect
 }
 
 if [ "$#" -eq 0 ]; then
-    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz cross-engine nginx nginx-werror clippy build symbols load module-test
+    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz cross-engine nginx nginx-werror clippy build symbols load module-test live-test
 fi
 for stage in "$@"; do
     declare -F "stage_${stage//-/_}" >/dev/null || { echo "error: no stage $stage" >&2; exit 2; }

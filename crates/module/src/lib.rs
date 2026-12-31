@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 //! nginx dynamic module. It reads its directives and loads the rules they name when nginx
-//! reads its configuration. There is no handler yet, so no request is inspected.
+//! reads its configuration. `handler` runs them on requests.
 //!
 //! nginx calls the functions here from one thread, in the master process, with a `cf` that
 //! is live for the call. What they make belongs to the pool of the configuration cycle, and
@@ -10,6 +10,9 @@
 
 mod conf;
 mod disk;
+mod event;
+mod handler;
+mod request_line;
 mod text;
 
 use core::ffi::{c_char, c_void};
@@ -17,20 +20,29 @@ use core::ptr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use nginx_sys::{
-    NGX_ALIGNMENT, NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_HTTP_LOC_CONF, NGX_HTTP_LOC_CONF_OFFSET,
-    NGX_HTTP_MAIN_CONF, NGX_HTTP_MODULE, NGX_HTTP_SRV_CONF, NGX_LOG_EMERG, NGX_LOG_WARN, NGX_OK,
-    ngx_command_t, ngx_conf_full_name, ngx_conf_t, ngx_http_module_t, ngx_module_t,
-    ngx_pool_cleanup_add, ngx_pool_t, ngx_str_t, ngx_uint_t,
+    NGX_ALIGNMENT, NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_ERROR, NGX_HTTP_LOC_CONF,
+    NGX_HTTP_LOC_CONF_OFFSET, NGX_HTTP_MAIN_CONF, NGX_HTTP_MODULE, NGX_HTTP_SRV_CONF,
+    NGX_LOG_EMERG, NGX_LOG_WARN, NGX_OK, ngx_command_t, ngx_conf_full_name, ngx_conf_t,
+    ngx_http_get_variable_index, ngx_http_module_t, ngx_int_t, ngx_module_t, ngx_pool_cleanup_add,
+    ngx_pool_t, ngx_str_t, ngx_uint_t,
 };
 use ngx::core::{NGX_CONF_ERROR, NGX_CONF_OK};
-use ngx::http::{HttpModule, HttpModuleLocationConf, HttpModuleMainConf};
+use ngx::http::{HttpModule, HttpModuleLocationConf, HttpModuleMainConf, add_phase_handler};
 use ngx::{ngx_conf_log_error, ngx_log_error, ngx_string};
 
 use conf::{Location, RuleFiles, Switch};
 use text::shown;
 
-/// Says which configuration types belong to this module.
+/// Says which configuration types belong to this module, and has its request handler.
 struct Module;
+
+/// The configuration of the `http` block.
+#[derive(Default)]
+struct MainConf {
+    files: RuleFiles,
+    /// Index of nginx's variable `$request_id`: rules see the value that an access log has.
+    request_id: ngx_uint_t,
+}
 
 impl HttpModule for Module {
     fn module() -> &'static ngx_module_t {
@@ -42,7 +54,7 @@ impl HttpModule for Module {
 
 // SAFETY: `create_main_conf` below makes exactly this type.
 unsafe impl HttpModuleMainConf for Module {
-    type MainConf = RuleFiles;
+    type MainConf = MainConf;
 }
 
 // SAFETY: `create_loc_conf` below makes exactly this type.
@@ -77,7 +89,7 @@ static mut COMMANDS: [ngx_command_t; 3] = [
 
 static CTX: ngx_http_module_t = ngx_http_module_t {
     preconfiguration: None,
-    postconfiguration: None,
+    postconfiguration: Some(postconfiguration),
     create_main_conf: Some(create_main_conf),
     init_main_conf: None,
     create_srv_conf: None,
@@ -171,12 +183,29 @@ unsafe extern "C" fn drop_in_pool<T>(data: *mut c_void) {
 
 unsafe extern "C" fn create_main_conf(cf: *mut ngx_conf_t) -> *mut c_void {
     // SAFETY: nginx passes a live `cf` with the pool of the new cycle.
-    contained(|| unsafe { in_pool((*cf).pool, RuleFiles::default()) }).unwrap_or(ptr::null_mut())
+    contained(|| unsafe { in_pool((*cf).pool, MainConf::default()) }).unwrap_or(ptr::null_mut())
 }
 
 unsafe extern "C" fn create_loc_conf(cf: *mut ngx_conf_t) -> *mut c_void {
     // SAFETY: nginx passes a live `cf` with the pool of the new cycle.
     contained(|| unsafe { in_pool((*cf).pool, Location::default()) }).unwrap_or(ptr::null_mut())
+}
+
+/// Registers the request handler, after the directives of all levels were merged.
+unsafe extern "C" fn postconfiguration(cf: *mut ngx_conf_t) -> ngx_int_t {
+    let body = || {
+        let mut name = ngx_string!("request_id");
+        // SAFETY: nginx passes a live `cf`, and copies the name.
+        let index = unsafe { ngx_http_get_variable_index(cf, &mut name) };
+        // SAFETY: nginx passes a live `cf`, which nothing else has a reference to here.
+        let cf = unsafe { &mut *cf };
+        // Negative is NGX_ERROR.
+        let index = ngx_uint_t::try_from(index).ok()?;
+        Module::main_conf_mut(cf)?.request_id = index;
+        add_phase_handler::<Module>(cf).ok()
+    };
+    let done = contained(body).flatten().is_some();
+    if done { NGX_OK as _ } else { NGX_ERROR as _ }
 }
 
 unsafe extern "C" fn merge_loc_conf(
@@ -264,11 +293,11 @@ unsafe extern "C" fn set_rules_file(
         }
         // SAFETY: `cf` is live, and while nginx reads an http block its context has the main
         // configuration of this module.
-        let files = Module::main_conf_mut(unsafe { &*cf });
+        let main = Module::main_conf_mut(unsafe { &*cf });
         // SAFETY: nginx passes a live `cf`, and the closure is not used after this call.
         let warn = |line: &str| unsafe { conf_log(cf, NGX_LOG_WARN, line) };
-        let rules = match (files, path.to_str()) {
-            (Some(files), Ok(path)) => files.get(path, warn),
+        let rules = match (main, path.to_str()) {
+            (Some(main), Ok(path)) => main.files.get(path, warn),
             (Some(_), Err(_)) => Err("the path of the rules file is not valid UTF-8".into()),
             (None, _) => Err("no configuration of the http block".into()),
         };

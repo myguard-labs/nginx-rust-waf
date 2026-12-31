@@ -12,14 +12,21 @@ publish.workspace = true
 [lib]
 name = "ngx_http_waf_module"
 crate-type = ["cdylib"]
-# A test program has no nginx to link with. tests/conf.rs has the parts without nginx.
+# A test program has no nginx to link with. tests/ has the parts without nginx.
 test = false
+
+[features]
+# Only for ci/module-test.sh: a request for /panic makes the handler panic.
+test-panic = []
 
 [dependencies]
 # The same commit as nginx-autocompress-module. Moving it is a deliberate change.
 nginx-sys = { git = "https://github.com/nginx/ngx-rust", version = "0.5.0", rev = "ccd94ccad01acaab8a95e9802d1936b1fc9f43ec" }
 ngx = { git = "https://github.com/nginx/ngx-rust", version = "0.5.0", rev = "ccd94ccad01acaab8a95e9802d1936b1fc9f43ec" }
 waf-engine = { path = "../engine" }
+
+[build-dependencies]
+cc = "1.2"
 
 [lints]
 workspace = true

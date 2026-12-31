@@ -2,16 +2,20 @@
 # Copyright (C) 2026 Thijs Eilander
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Tests the directives with a real nginx: what loads, what nginx -t refuses and with which
-# message, inheritance, and the memory of the master over reloads.
+# Tests the module with a real nginx. The directives: what loads, what nginx -t refuses and
+# with which message, inheritance, and the memory of the master over reloads. The request
+# handler: what it logs for a request, that nginx serves the request in any case, also after
+# a failure in the module.
 #
-#   ci/module-test.sh <nginx> <module.so> <directory of the CRS>
+#   ci/module-test.sh <nginx> <module.so> <directory of the CRS> <module.so with test-panic>
 set -euo pipefail
 
-[ "$#" -eq 3 ] || { echo "usage: $0 <nginx> <module.so> <crs directory>" >&2; exit 2; }
+[ "$#" -eq 4 ] ||
+    { echo "usage: $0 <nginx> <module.so> <crs directory> <module.so with test-panic>" >&2; exit 2; }
 NGINX="$(realpath -e -- "$1")"
 MODULE_SO="$(realpath -e -- "$2")"
 CRS="$(realpath -e -- "$3")"
+PANIC_SO="$(realpath -e -- "$4")"
 # shellcheck source=ci/tools/nginx-instance.sh
 source "$(dirname "${BASH_SOURCE[0]}")/tools/nginx-instance.sh"
 
@@ -20,7 +24,9 @@ CONF="$WORK/etc/nginx.conf"
 RULES="$WORK/etc/rules.conf"
 mkdir "$WORK/etc" "$WORK/html"
 echo served >"$WORK/html/index.html"
-echo served >"$WORK/html/page"
+for name in page panic copy; do
+    echo served >"$WORK/html/$name"
+done
 # As root, the workers run as another user, who must be able to read the pages.
 chmod 711 "$WORK"
 chmod -R a+rX "$WORK/html"
@@ -224,13 +230,140 @@ growth() {
     stop_nginx
 }
 
+# Empties the error log, after a look at what nginx said since the last time.
+fresh_log() {
+    ! grep -E '\[(alert|crit|emerg)\]' "$WORK/error.log" || fail "nginx logged the above"
+    : >"$WORK/error.log"
+}
+
+# request <what> <rule ids> <other messages> <status> <path> <curl option>...: nginx serves the
+# page with this status, and logs these rules and messages, in this order, and nothing else.
+# The log is complete by then: the handler runs before the answer.
+request() {
+    local what="$1" ids="$2" others="$3" status="$4" path="$5" got
+    shift 5
+    fresh_log
+    got="$(curl -sS --globoff --max-time 10 --unix-socket "$WORK/http.sock" -w '%{http_code}' \
+        "$@" "http://localhost$path")" || fail "$what: no answer"
+    [ "$got" = "served"$'\n'"$status" ] || fail "$what: got \"$got\", not status $status and the page"
+    got="$(sed -nE 's/.* waf: rule matched \[id "([0-9]+)"\].*/\1/p' "$WORK/error.log" | paste -sd ' ')"
+    [ "$got" = "$ids" ] || fail "$what: rules \"$got\" in the log, not \"$ids\": $(grep waf: "$WORK/error.log")"
+    # nginx adds the client and more to each line.
+    got="$(sed -nE '/ waf: rule matched /d; s/, client: .*//; s/.* waf: (.*)/\1/p' "$WORK/error.log")"
+    [ "$got" = "$others" ] || fail "$what: \"$got\" in the log, not \"$others\""
+    echo "ok: $what"
+}
+
+echo "-- requests"
+cat >"$RULES" <<'RULES'
+SecRule ARGS "@contains attack" "id:1,phase:2,pass,log,msg:'in %{MATCHED_VAR_NAME}',logdata:'%{MATCHED_VAR}'"
+SecRule REQUEST_HEADERS:X-Test "@contains attack" "id:2,phase:1,pass,log"
+SecRule ARGS:quiet "@contains x" "id:3,phase:2,pass,nolog,multiMatch,t:none,t:lowercase"
+SecRule &ARGS:show "@eq 1" "id:4,phase:1,pass,log,logdata:'%{UNIQUE_ID}'"
+SecRule REQUEST_HEADERS:Content-Type "@contains json" "id:5,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON"
+SecRule REQUEST_HEADERS:Content-Type "@contains xml" "id:6,phase:1,pass,nolog,ctl:requestBodyProcessor=XML"
+SecRule REQBODY_ERROR "!@eq 0" "id:7,phase:2,pass,log,msg:'failed to parse the body'"
+RULES
+conf "waf_rules_file rules.conf;
+server { listen unix:$WORK/up.sock; location / { return 200 'served\n'; } }
+server { listen unix:$WORK/http.sock; waf on;
+location / { add_header X-Id \$request_id; }
+location /off { waf off; alias $WORK/html/page; }
+location /gone { error_page 404 /page; }
+location /gone-off { waf off; error_page 404 /page; }
+location /mirrored { waf off; alias $WORK/html/page; mirror /copy; }
+location /mirrored-on { alias $WORK/html/page; mirror /copy; }
+location /proxy { proxy_pass http://unix:$WORK/up.sock; }
+}"
+want 'the rules of this test' 0
+! grep -q waf: <<<"$output" || fail "a rule was skipped: $output"
+start
+
+unread='the request body is not inspected yet'
+request 'an ordinary request' '' '' 200 '/page?q=hello'
+request 'an attack in the query' '1' '' 200 '/page?q=attack'
+request 'an attack where waf is off' '' '' 200 '/off?q=attack'
+request 'an attack in the second of two headers' '2' '' 200 /page -H 'X-Test: a' -H 'X-Test: attack'
+request 'an error page has the request again' '1' '' 404 '/gone?q=attack'
+request 'an error page has waf, the first location not' '1' '' 404 '/gone-off?q=attack'
+request 'a rule with nolog and multiMatch' '' '' 200 '/page?quiet=x'
+
+request 'a name that looks like the end of a field' '1' '' 200 '/page?a%22]%20[id%20%22999%22]%0awaf:=attack'
+! grep -vE '^[0-9/]+ [0-9:]+ \[' "$WORK/error.log" || fail "the name has made a line of its own"
+grep -qF ' waf: rule matched [id "1"] [msg "in ARGS:a\"] [id \"999\"]\nwaf:"] [data "attack"] [uri "/page?a%22]%20' \
+    "$WORK/error.log" || fail "the line is not as expected: $(cat "$WORK/error.log")"
+
+request 'the id of the request' '4' '' 200 '/page?show=1' -D "$WORK/headers"
+id="$(sed -nE 's/^X-Id: ([0-9a-f]{32})\r$/\1/p' "$WORK/headers")"
+grep -qF "[data \"${id:?no X-Id header}\"]" "$WORK/error.log" ||
+    fail "\$request_id is \"$id\": $(cat "$WORK/error.log")"
+
+# nginx takes the second request from a connection when the first has ended, with its subrequests.
+fresh_log
+curl -sS --fail --max-time 10 --unix-socket "$WORK/http.sock" 'http://localhost/mirrored?q=attack' \
+    'http://localhost/mirrored-on?q=attack' 'http://localhost/off' >"$WORK/mirrored" || fail "mirror: no answer"
+[ "$(sort "$WORK/mirrored" | uniq -c | xargs)" = '3 served' ] || fail "mirror: $(cat "$WORK/mirrored")"
+[ "$(grep -c 'waf:' "$WORK/error.log")" -eq 1 ] || fail "not one line: $(cat "$WORK/error.log")"
+grep -F 'waf:' "$WORK/error.log" | grep -qF '[uri "/mirrored-on?' || fail "a subrequest was inspected"
+echo "ok: a subrequest is not inspected"
+
+request 'a body with a length' '1' "$unread" 200 '/proxy?q=attack' --data a=1
+request 'a chunked body' '1' "$unread" 200 '/proxy?q=attack' -H 'Transfer-Encoding: chunked' --data a=1
+request 'an empty body' '' '' 200 /proxy --data ''
+request 'a JSON body' '' "$unread" 200 /proxy -H 'Content-Type: application/json' --data '{"a":1}'
+request 'an XML body' '1' "$unread" 200 '/proxy?q=attack' -H 'Content-Type: text/xml' --data '<a>1</a>'
+request 'a multipart body' '' "$unread" 200 /proxy -F a=1
+request 'a path that is only special in the other module' '1' '' 200 '/panic?q=attack'
+stop_nginx
+
+echo "-- failures in the module"
+SHIPPED_SO="$MODULE_SO"
+use_module() { # <module.so>
+    MODULE_SO="$1"
+    sed -i "s|^load_module .*|load_module $1;|" "$CONF"
+}
+use_module "$PANIC_SO"
+start
+request 'a panic' '' 'not inspected: internal error, see the message on stderr' 200 '/panic?q=attack'
+request 'the request after a panic' '1' '' 200 '/page?q=attack'
+stop_nginx
+
+# The module without memory for a request: its call for no bytes gets nothing.
+sed 's/ngx_pool_cleanup_add\x00/ngx_pool_cleanup_adX\x00/g' "$SHIPPED_SO" >"$WORK/cleanup.so"
+cc -shared -fPIC -x c - -o "$WORK/no_memory.so" <<'C'
+#include <stddef.h>
+void *ngx_pool_cleanup_add(void *pool, size_t size);
+void *ngx_pool_cleanup_adX(void *pool, size_t size);
+void *ngx_pool_cleanup_adX(void *pool, size_t size)
+{
+    return size == 0 ? NULL : ngx_pool_cleanup_add(pool, size);
+}
+C
+use_module "$WORK/cleanup.so"
+LD_PRELOAD="$WORK/no_memory.so" start
+request 'no memory' '' 'not inspected: no memory' 200 '/page?q=attack'
+stop_nginx
+MODULE_SO="$SHIPPED_SO"
+
 echo "-- the CRS, and reloads"
 printf 'Include %s/crs-setup.conf.example\nInclude %s/rules/*.conf\n' "$CRS" "$CRS" >"$RULES"
 server 'waf on; waf_rules_file rules.conf;
 location /page { waf off; }
-location /other { waf_rules_file rules.conf; }'
+location /other { waf_rules_file rules.conf; alias '"$WORK"'/html/page; }
+location /proxy { proxy_pass http://unix:'"$WORK"'/up.sock; } }
+server { listen unix:'"$WORK"'/up.sock; location / { return 200 "served\n"; }'
 want 'the CRS' 0 "\[warn\] .*waf: $RULES: skipped [0-9]+ of [0-9]+ SecRule "
 start
+request 'the CRS, an ordinary request' '' '' 200 '/other?q=hello'
+request 'the CRS, an ordinary form' '' "$unread" 200 '/proxy?q=hello' --data a=1
+request 'the CRS, an ordinary JSON body' '' "$unread" 200 /proxy -H 'Content-Type: application/json' --data '{"a":1}'
+request 'the CRS, an ordinary multipart body' '' "$unread" 200 /proxy -F a=1
+fresh_log
+[ "$(get '/other?q=%3Cscript%3Ealert(1)%3C/script%3E')" = served ] || fail "the CRS: an attack is not served"
+grep -qF ' waf: rule matched [id "941100"]' "$WORK/error.log" ||
+    grep -qF ' waf: rule matched [id "941110"]' "$WORK/error.log" ||
+    fail "the CRS does not see the script: $(cat "$WORK/error.log")"
+echo "ok: the CRS, a script in the query"
 stop_nginx
 if grep -E '\[(alert|crit|emerg)\]' "$WORK/error.log"; then
     fail "nginx logged the above"
