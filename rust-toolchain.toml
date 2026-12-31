@@ -1,0 +1,5 @@
+# The one place that pins Rust. rustup reads it here and in CI.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

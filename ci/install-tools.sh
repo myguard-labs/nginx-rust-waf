@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Thijs Eilander
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Installs what a bare runner may lack. Third-party actions are not allowed in this
+# organisation, so downloads are pinned in .github/versions.env.
+#
+#   ci/install-tools.sh <build|rust|lint|deny>...
+#
+# build: what nginx and the module need from Debian, and the pinned Rust.
+# rust: the pinned Rust only. lint: the pinned Rust and the linters. deny: cargo-deny.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# shellcheck source=ci/tools/versions-env.sh
+source ci/tools/versions-env.sh
+load_versions_env .github/versions.env
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "${tmp:?}"' EXIT
+cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+local_bin="$HOME/.local/bin"
+export PATH="$cargo_bin:$local_bin:$PATH"
+
+apt_install() {
+    local sudo=()
+    [ "$(id -u)" -eq 0 ] || sudo=(sudo)
+    "${sudo[@]}" apt-get -o DPkg::Lock::Timeout=120 update
+    "${sudo[@]}" apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends "$@"
+}
+
+# download <url> <sha256> <file>: nothing is used before the checksum matches.
+download() {
+    command -v curl >/dev/null || apt_install curl ca-certificates
+    curl -sSfL --retry 3 --max-time 300 -o "$3" "$1"
+    echo "$2  $3" | sha256sum --check --status || { echo "error: sha256 mismatch for $1" >&2; return 1; }
+}
+
+install_rust() {
+    if ! command -v rustup >/dev/null; then
+        download "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/x86_64-unknown-linux-gnu/rustup-init" \
+            "$RUSTUP_SHA256" "$tmp/rustup-init"
+        chmod +x "$tmp/rustup-init"
+        "$tmp/rustup-init" -y --profile minimal --default-toolchain none --no-modify-path
+    fi
+    # Older ones, Debian's package among them, need a toolchain name here.
+    local version
+    version="$(rustup --version 2>/dev/null | awk 'NR == 1 { print $2 }')"
+    if ! printf '1.28.0\n%s\n' "$version" | sort -C -V; then
+        echo "error: rustup ${version:-of unknown version} is too old, 1.28.0 or newer is needed (https://rustup.rs)" >&2
+        return 1
+    fi
+    # The toolchain of rust-toolchain.toml.
+    rustup toolchain install --no-self-update
+}
+
+install_build() {
+    local packages=()
+    command -v cc >/dev/null || packages+=(build-essential)
+    command -v make >/dev/null || packages+=(make)
+    command -v curl >/dev/null || packages+=(curl ca-certificates)
+    command -v git >/dev/null || packages+=(git)
+    command -v clang >/dev/null || packages+=(clang libclang-dev)
+    [ -f /usr/include/pcre2.h ] || packages+=(libpcre2-dev)
+    [ -f /usr/include/zlib.h ] || packages+=(zlib1g-dev)
+    [ "${#packages[@]}" -eq 0 ] || apt_install "${packages[@]}"
+    install_rust
+}
+
+install_lint() {
+    local packages=() name
+    command -v shellcheck >/dev/null || packages+=(shellcheck)
+    command -v yamllint >/dev/null || packages+=(yamllint)
+    command -v pipx >/dev/null || packages+=(pipx)
+    python3 -I -c 'import yaml' 2>/dev/null || packages+=(python3-yaml)
+    command -v jq >/dev/null || packages+=(jq)
+    command -v curl >/dev/null || packages+=(curl ca-certificates)
+    command -v git >/dev/null || packages+=(git)
+    # The self-test builds small shared objects and reads their symbols.
+    command -v cc >/dev/null || packages+=(build-essential)
+    [ "${#packages[@]}" -eq 0 ] || apt_install "${packages[@]}"
+    mkdir -p "$local_bin"
+    name="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+    download "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/$name" \
+        "$ACTIONLINT_SHA256" "$tmp/$name"
+    tar -xzf "$tmp/$name" -C "$tmp" actionlint
+    install -m 0755 "$tmp/actionlint" "$local_bin/actionlint"
+    name="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+    download "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$name" \
+        "$GITLEAKS_SHA256" "$tmp/$name"
+    tar -xzf "$tmp/$name" -C "$tmp" gitleaks
+    install -m 0755 "$tmp/gitleaks" "$local_bin/gitleaks"
+    # Wheels without dependencies, so the checksum covers all of each.
+    name="zizmor-$ZIZMOR_VERSION-py3-none-manylinux_2_28_x86_64.whl"
+    download "https://files.pythonhosted.org/packages/py3/z/zizmor/$name" \
+        "$ZIZMOR_SHA256" "$tmp/$name"
+    PIPX_BIN_DIR="$local_bin" pipx install --force "$tmp/$name"
+    name="codespell-$CODESPELL_VERSION-py3-none-any.whl"
+    download "https://files.pythonhosted.org/packages/py3/c/codespell/$name" \
+        "$CODESPELL_SHA256" "$tmp/$name"
+    PIPX_BIN_DIR="$local_bin" pipx install --force "$tmp/$name"
+    install_rust
+}
+
+install_deny() {
+    local name="cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl"
+    download "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz" \
+        "$CARGO_DENY_SHA256" "$tmp/deny.tar.gz"
+    tar -xzf "$tmp/deny.tar.gz" -C "$tmp"
+    mkdir -p "$cargo_bin"
+    install -m 0755 "$tmp/$name/cargo-deny" "$cargo_bin/cargo-deny"
+    # cargo-deny runs cargo.
+    install_rust
+}
+
+[ "$#" -gt 0 ] || { echo "usage: $0 <build|rust|lint|deny>..." >&2; exit 2; }
+for part in "$@"; do
+    declare -F "install_$part" >/dev/null || { echo "error: cannot install $part" >&2; exit 2; }
+    "install_$part"
+done
+
+if [ -n "${GITHUB_PATH:-}" ]; then
+    printf '%s\n' "$cargo_bin" "$local_bin" >>"$GITHUB_PATH"
+fi
