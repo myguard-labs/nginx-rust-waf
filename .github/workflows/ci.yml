@@ -26,9 +26,11 @@ jobs:
         with:
           persist-credentials: false
       - run: ci/install-tools.sh build cross
-      - run: ci/run.sh engine-deps unit bench-build cross-engine nginx nginx-werror clippy build symbols load
+      - run: >-
+          ci/run.sh engine-deps unit bench-build cross-engine
+          nginx nginx-werror clippy build symbols load module-test
       - name: The same nginx build and load test with Clang
-        run: ci/run.sh nginx nginx-werror build symbols load
+        run: ci/run.sh nginx nginx-werror build symbols load module-test
         env:
           WAF_CC: clang
 

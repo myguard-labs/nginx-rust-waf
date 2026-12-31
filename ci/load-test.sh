@@ -11,29 +11,8 @@ set -euo pipefail
 [ "$#" -eq 2 ] || { echo "usage: $0 <nginx> <module.so>" >&2; exit 2; }
 NGINX="$(realpath -e -- "$1")"
 MODULE_SO="$(realpath -e -- "$2")"
-# Short, because a Unix socket path has a length limit.
-WORK="$(mktemp -d /tmp/load-test.XXXXXX)"
-
-stop_nginx() {
-    local pid
-    [ -s "$WORK/nginx.pid" ] || return 0
-    pid="$(cat "$WORK/nginx.pid")"
-    kill -QUIT "$pid" 2>/dev/null || return 0
-    # The master removes its pid file when it exits. kill -0 also succeeds on a zombie,
-    # which stays where nothing reaps orphans, as in many containers.
-    for _ in {1..100}; do
-        [ -e "$WORK/nginx.pid" ] || return 0
-        sleep 0.1
-    done
-    echo "error: nginx $pid did not stop" >&2
-    kill -KILL "$pid" 2>/dev/null || true
-    return 1
-}
-cleanup() {
-    stop_nginx || true
-    rm -rf "${WORK:?}"
-}
-trap cleanup EXIT
+# shellcheck source=ci/tools/nginx-instance.sh
+source "$(dirname "${BASH_SOURCE[0]}")/tools/nginx-instance.sh"
 
 write_conf() {
     cat >"$WORK/nginx.conf" <<CONF
@@ -44,11 +23,7 @@ error_log $WORK/error.log info;
 events {}
 http {
     access_log off;
-    client_body_temp_path $WORK/client_body;
-    proxy_temp_path $WORK/proxy;
-    fastcgi_temp_path $WORK/fastcgi;
-    uwsgi_temp_path $WORK/uwsgi;
-    scgi_temp_path $WORK/scgi;
+    $TEMP_PATHS
     server {
         listen unix:$WORK/http.sock;
         location / {
@@ -63,10 +38,9 @@ CONF
 check_module() {
     local body children maps=""
     write_conf "$1"
-    "$NGINX" -p "$WORK" -e "$WORK/error.log" -c "$WORK/nginx.conf" -t || return 1
-    "$NGINX" -p "$WORK" -e "$WORK/error.log" -c "$WORK/nginx.conf" || return 1
-    body="$(curl -sS --fail --max-time 10 --retry 20 --retry-delay 1 --retry-all-errors \
-        --unix-socket "$WORK/http.sock" http://localhost/)" || return 1
+    nginx -c "$WORK/nginx.conf" -t || return 1
+    nginx -c "$WORK/nginx.conf" || return 1
+    body="$(get /)" || return 1
     [ "$body" = served ] || { echo "error: unexpected body: $body" >&2; return 1; }
     # A worker must have the module mapped, or the request proves nothing about it.
     children="$(cat "/proc/$(cat "$WORK/nginx.pid")/task/"*/children)"

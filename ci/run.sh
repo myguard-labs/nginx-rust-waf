@@ -8,16 +8,17 @@
 #   ci/run.sh <stage>...   only these, in this order
 #
 # Stages: fmt, lint, selftest, deny, engine-deps, unit, bench-build, fuzz-replay,
-# selftest-fuzz, cross-engine, nginx, nginx-werror, clippy, build, symbols, load. Not run without their name: fuzz,
-# unit-i686, coverage, regression, nginx-pin.
+# selftest-fuzz, cross-engine, nginx, nginx-werror, clippy, build, symbols, load,
+# module-test. Not run without their name: fuzz, unit-i686, coverage, regression, nginx-pin.
 # regression runs the CRS regression cases against libmodsecurity (ci/regression).
-# unit, unit-i686 and coverage fetch the pinned CRS and set WAF_CRS_DIR to it.
+# unit, unit-i686, coverage and module-test fetch the pinned CRS and set WAF_CRS_DIR to it.
 # WAF_CC=clang builds nginx and the module with that compiler, in directories of their own.
 # cross-engine compiles the engine for Windows and FreeBSD (install-tools.sh cross).
 # The fuzz stages need the pinned nightly. fuzz runs each target for FUZZ_SECONDS (60);
 # FUZZ_TIMEOUT (10) is the limit in seconds for one input. A target's output stays in
 # .build/fuzz-logs/, because it has the failing input; FUZZ_SHOW_OUTPUT=1 prints it.
-# nginx-werror, clippy, build and load need the nginx stage first, symbols and load the build.
+# nginx-werror, clippy, build, load and module-test need the nginx stage first, symbols, load
+# and module-test the build.
 # lint is lint-shellcheck, -yamllint, -actionlint, -zizmor, -workflows, -gitleaks and
 # -codespell, which can be named too. clippy-engine needs no nginx.
 # ci/install-tools.sh installs what a stage needs.
@@ -362,8 +363,15 @@ stage_load() {
     ./ci/load-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
 }
 
+# The directives: first the parts that need no nginx, then a real one.
+stage_module_test() {
+    use_crs
+    cargo test --locked --package "$MODULE"
+    ./ci/module-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR"
+}
+
 if [ "$#" -eq 0 ]; then
-    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz cross-engine nginx nginx-werror clippy build symbols load
+    set -- fmt lint selftest deny engine-deps unit bench-build fuzz-replay selftest-fuzz cross-engine nginx nginx-werror clippy build symbols load module-test
 fi
 for stage in "$@"; do
     declare -F "stage_${stage//-/_}" >/dev/null || { echo "error: no stage $stage" >&2; exit 2; }

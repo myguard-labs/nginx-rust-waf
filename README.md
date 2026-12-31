@@ -6,10 +6,11 @@ An experimental Rust web application firewall for nginx. The goal is to run the
 OWASP Core Rule Set (CRS) on our own SecLang engine, without requiring
 libmodsecurity or Coraza at runtime.
 
-**nginx loads the module and serves a request, with zero WAF inspection.**
-There are no WAF directives, rules, or request hooks yet.
+**nginx loads the module and its rules, with zero WAF inspection.**
+There is no request hook yet, so `waf on` stops and logs no attack.
 Keep your existing protection in place. The professor awards one mark for a
-shared library that loads. The other ninety-nine marks involve doing something.
+shared library that loads and one for reading the rules. The other ninety-eight
+marks involve doing something with them.
 
 ## Run the lab
 
@@ -31,6 +32,25 @@ The lab uses a temporary nginx instance, makes one request over a Unix socket,
 and checks that a worker actually mapped the module. It also checks that nginx
 rejects a shared object missing the module table and a copy with an incompatible
 binary signature.
+
+## Load rules
+
+```nginx
+load_module /path/to/libngx_http_waf_module.so;
+
+http {
+    waf on;
+    waf_rules_file rules/main.conf;   # relative to the directory of nginx.conf
+    ...
+}
+```
+
+Both directives are allowed in `http`, `server` and `location`, and a level
+inherits what it does not set. `nginx -t` fails when a rules file is missing or
+has broken syntax, and when `waf on` has no rules. A rule that is not supported
+is skipped with a warning. Set `error_log` to `warn` or lower to see those
+warnings on a reload too. Details are in the
+[technical guide](docs/technical.md#the-directives).
 
 ## Run the checks
 
