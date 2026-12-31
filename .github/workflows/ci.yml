@@ -46,10 +46,10 @@ jobs:
       - if: matrix.compiler == 'gcc'
         run: >-
           ci/run.sh nginx nginx-werror analyze clippy build symbols load module-test
-          module-leak-test live-test
+          module-leak-test module-client-test live-test
       - name: The nginx build and load test with Clang
         if: matrix.compiler == 'clang'
-        run: ci/run.sh nginx nginx-werror build symbols load module-test module-leak-test live-test
+        run: ci/run.sh nginx nginx-werror build symbols load module-test module-leak-test module-client-test live-test
         env:
           WAF_CC: clang
 

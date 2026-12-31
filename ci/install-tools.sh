@@ -73,6 +73,8 @@ install_build() {
     command -v jq >/dev/null || packages+=(jq)
     [ -f /usr/include/openssl/ssl.h ] || packages+=(libssl-dev)
     [ -f /usr/include/nghttp2/nghttp2.h ] || packages+=(libnghttp2-dev)
+    # The client test: backtraces of a worker that hangs.
+    command -v eu-stack >/dev/null || packages+=(elfutils)
     [ "${#packages[@]}" -eq 0 ] || apt_install "${packages[@]}"
     install_rust
 }
