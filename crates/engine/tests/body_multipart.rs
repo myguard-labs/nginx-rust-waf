@@ -257,7 +257,7 @@ fn a_part_header_needs_a_name() {
 fn extended_file_names_can_use_ascii_and_latin1() {
     for (charset, extended, expected) in [
         ("US-ASCII", "report.txt", &b"report.txt"[..]),
-        ("ISO-8859-1", "caf%E9.txt", &b"caf\xe9.txt"[..]),
+        ("ISO-8859-1", "notes-%E9.txt", &b"notes-\xe9.txt"[..]),
     ] {
         let header = format!("{CD}; filename=notes.txt; filename*={charset}''{extended}");
         let body = part(&header, "notes") + END;
@@ -277,7 +277,7 @@ fn extended_file_names_can_use_ascii_and_latin1() {
 
 #[test]
 fn an_extended_file_name_decodes_ordinary_utf8_text() {
-    let header = format!("{CD}; filename=\"notes.txt\"; filename*=UTF-8'en'caf%C3%A9.txt");
+    let header = format!("{CD}; filename=\"notes.txt\"; filename*=UTF-8'en'notes-%C3%A9.txt");
     let body = part(&header, "notes") + END;
     let (seen, result) = run(CT, &body, &open());
     assert_eq!(result, Ok(()));
@@ -285,7 +285,7 @@ fn an_extended_file_name_decodes_ordinary_utf8_text() {
     assert_eq!(seen.files[0].filename.0, b"notes.txt");
     assert_eq!(
         seen.files[0].star.as_ref().map(|s| s.0.as_slice()),
-        Some("café.txt".as_bytes())
+        Some("notes-é.txt".as_bytes())
     );
     assert_eq!(seen.flags, [Flag::FilenameMismatch]);
     assert_eq!(seen.files[0].content, b"notes");

@@ -136,8 +136,8 @@ fn declarations_and_names_follow_xml_syntax() {
 
 #[test]
 fn decoded_text_reports_an_invalid_character_after_ordinary_text() {
-    let seen = malformed(declared("latin1", b"<a>caf\xe9\x01</a>"));
-    assert_eq!(seen.text, Some(built("café")));
+    let seen = malformed(declared("latin1", b"<a>note \xe9\x01</a>"));
+    assert_eq!(seen.text, Some(built("note é")));
     assert_eq!(
         good(declared("CP1258", b"<a>ordinary text</a>")),
         "ordinary text"
