@@ -29,6 +29,11 @@ die() {
 }
 
 configured="$("$NGINX" -V 2>&1)"
+# The stock 401 page uses a different title on Angie.
+unauthorized_body='*401 Authorization Required*'
+if [[ $configured == 'Angie version: '* ]]; then
+    unauthorized_body='*401 Unauthorized*'
+fi
 for module in http_v2_module http_addition_module; do
     [[ $configured == *"--with-$module"* ]] || die "nginx was not configured with --with-$module"
 done
@@ -253,8 +258,8 @@ expect 'error_page for a missing file, attack' 404 'custom 404' 1001 get_ '/miss
 expect 'error_page for a denied request, attack' 403 'custom 403' 1001 get_ '/forbidden.html?q=attackquery'
 expect 'satisfy any, allowed, ordinary' 200 page '' get_ '/any-allowed.html'
 expect 'satisfy any, allowed, attack' 200 page 1001 get_ '/any-allowed.html?q=attackquery'
-expect 'satisfy any, denied, ordinary stays denied' 401 '*401 Authorization Required*' '' get_ '/any-denied.html'
-expect 'satisfy any, denied, attack stays denied' 401 '*401 Authorization Required*' 1001 get_ '/any-denied.html?q=attackquery'
+expect 'satisfy any, denied, ordinary stays denied' 401 "$unauthorized_body" '' get_ '/any-denied.html'
+expect 'satisfy any, denied, attack stays denied' 401 "$unauthorized_body" 1001 get_ '/any-denied.html?q=attackquery'
 expect 'try_files fallback, ordinary' 200 fallback '' get_ '/try/none?q=hello'
 expect 'try_files fallback, attack' 200 fallback 1001 get_ '/try/none?q=attackquery'
 expect 'subrequests, ordinary' 200 $'before\npage\nafter' '' get_ '/wrapped.html'

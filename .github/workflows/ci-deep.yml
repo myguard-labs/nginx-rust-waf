@@ -96,3 +96,21 @@ jobs:
         with:
           persist-credentials: false
       - run: ci/run.sh nginx-pin
+
+  compatibility:
+    name: Module compatibility / ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [stable, angie]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh build
+      - run: ci/tools/platform-build.sh "$PLATFORM"
+        env:
+          PLATFORM: ${{ matrix.platform }}
+      - run: ci/run.sh build symbols load module-test live-test
