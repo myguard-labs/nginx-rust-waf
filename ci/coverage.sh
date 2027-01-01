@@ -29,9 +29,10 @@ export CARGO_TARGET_DIR="$WORK/normal"
 CC=gcc CFLAGS=--coverage CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=gcc \
     RUSTFLAGS='-C linker=gcc -C link-arg=--coverage' cargo build --locked --package waf-module
 MODULE="$CARGO_TARGET_DIR/debug/libngx_http_waf_module.so"
+# One debug build serves both the panic and allocation-failure fixtures.
 export CARGO_TARGET_DIR="$WORK/panic"
 CC=gcc CFLAGS=--coverage CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=gcc \
-    RUSTFLAGS='-C linker=gcc -C link-arg=--coverage' cargo build --locked --package waf-module --features test-panic
+    RUSTFLAGS='-C linker=gcc -C link-arg=--coverage' cargo build --locked --package waf-module --features test-panic,test-alloc-failure
 PANIC_SO="$CARGO_TARGET_DIR/debug/libngx_http_waf_module.so"
 # Unit-test profiles alone must not qualify as live nginx execution.
 shopt -s nullglob
@@ -49,6 +50,8 @@ export LLVM_PROFILE_FILE="$WORK/live-profiles/worktree-%p-%m.profraw"
 ./ci/module-test.sh "$NGINX_BUILD_DIR/nginx" "$MODULE" "$WAF_CRS_DIR" "$PANIC_SO"
 ./ci/module-log-test.sh "$NGINX_BUILD_DIR/nginx" "$MODULE"
 CLIENT_BUILD_DIR="$WORK/testkit" ./ci/module-client-test.sh "$NGINX_BUILD_DIR/nginx" "$MODULE"
+LEAK_BUILD_DIR="$WORK/testkit" LEAK_ALLOCATION_MODULE="$PANIC_SO" \
+    ./ci/module-leak-test.sh "$NGINX_BUILD_DIR/nginx" "$MODULE" "$WAF_CRS_DIR"
 shopt -s nullglob
 profiles=("$WORK"/live-profiles/*.profraw)
 [ "${#profiles[@]}" -gt 0 ] || { echo 'error: no live nginx Rust profiles' >&2; exit 1; }
