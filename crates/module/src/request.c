@@ -15,6 +15,7 @@ ngx_uint_t waf_chunked(const ngx_http_request_t *r);
 ngx_str_t waf_variable(ngx_http_request_t *r, ngx_uint_t index);
 void waf_body_for_put(ngx_http_request_t *r);
 const ngx_chain_t *waf_body(const ngx_http_request_t *r);
+ngx_uint_t waf_body_complete(const ngx_http_request_t *r);
 ngx_uint_t waf_in_file(const ngx_buf_t *buf);
 
 /* The cached time of nginx, which it updates in the event loop. */
@@ -60,6 +61,19 @@ void waf_body_for_put(ngx_http_request_t *r) {
  */
 const ngx_chain_t *waf_body(const ngx_http_request_t *r) {
     return r->request_body == NULL || r->reading_body ? NULL : r->request_body->bufs;
+}
+
+ngx_uint_t waf_body_complete(const ngx_http_request_t *r) {
+    const ngx_http_request_body_t *body = r->request_body;
+
+    if (body == NULL || r->reading_body) {
+        return 0;
+    }
+
+    /* A saved empty body can leave a zero-length file with no buffer chain. */
+    return body->bufs != NULL
+           || (!r->discard_body && body->last_saved && body->rest == 0
+               && body->temp_file != NULL && body->temp_file->offset == 0);
 }
 
 /* Whether the bytes of a buffer are only in its file. */
