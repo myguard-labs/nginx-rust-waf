@@ -56,6 +56,35 @@ A rule that matches gives a line `waf: rule matched [id "..."] ...` in the error
 log. Set `error_log` to level `warn` or lower, or nginx leaves those lines out.
 Details are in the [technical guide](docs/technical.md#what-happens-to-a-request).
 
+## Working with Cache Turbo and AutoCompress
+
+Load the modules in this order at the top level, using compatible builds of
+each module for your server.
+
+```nginx
+load_module /path/to/libngx_http_waf_module.so;
+load_module /path/to/libngx_http_autocompress_filter_module.so;
+load_module /path/to/ngx_http_cache_turbo_module.so;
+```
+
+Rust WAF inspects in preaccess, before Cache Turbo can serve a hit. Cache Turbo
+captures the identity response before AutoCompress negotiates its encoding.
+`$waf_request_alert` is `1` once a request produces a rule event eligible for
+logging, including when rate limiting suppresses the log line. It is empty
+otherwise. The result lives on the request and is available after internal
+redirects. On a proxied route with caching and adaptive compression enabled,
+add these directives to forward alerted requests to the origin and skip cache
+storage and adaptive compression.
+
+```nginx
+cache_turbo_bypass $waf_request_alert;
+cache_turbo_no_store $waf_request_alert;
+autocompress_bypass $waf_request_alert;
+```
+
+Keep any existing predicates at that location, including ones inherited
+from the server, when adding the alert condition.
+
 ## Run the checks
 
 ```sh

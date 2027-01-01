@@ -28,8 +28,9 @@ use nginx_sys::{
     NGX_ALIGNMENT, NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_ERROR, NGX_HTTP_LOC_CONF,
     NGX_HTTP_LOC_CONF_OFFSET, NGX_HTTP_MAIN_CONF, NGX_HTTP_MODULE, NGX_HTTP_SRV_CONF,
     NGX_LOG_EMERG, NGX_LOG_WARN, NGX_OK, ngx_array_push, ngx_command_t, ngx_conf_full_name,
-    ngx_conf_t, ngx_http_get_variable_index, ngx_http_handler_pt, ngx_http_module_t, ngx_int_t,
-    ngx_module_t, ngx_pool_cleanup_add, ngx_pool_t, ngx_str_t, ngx_uint_t,
+    ngx_conf_t, ngx_http_add_variable, ngx_http_get_variable_index, ngx_http_handler_pt,
+    ngx_http_module_t, ngx_int_t, ngx_module_t, ngx_pool_cleanup_add, ngx_pool_t, ngx_str_t,
+    ngx_uint_t,
 };
 use ngx::core::{NGX_CONF_ERROR, NGX_CONF_OK};
 use ngx::http::{
@@ -49,6 +50,7 @@ struct MainConf {
     files: RuleFiles,
     /// Index of nginx's variable `$request_id`: rules see the value that an access log has.
     request_id: ngx_uint_t,
+    request_alert: ngx_uint_t,
 }
 
 impl HttpModule for Module {
@@ -95,7 +97,7 @@ static mut COMMANDS: [ngx_command_t; 3] = [
 ];
 
 static CTX: ngx_http_module_t = ngx_http_module_t {
-    preconfiguration: None,
+    preconfiguration: Some(preconfiguration),
     postconfiguration: Some(postconfiguration),
     create_main_conf: Some(create_main_conf),
     init_main_conf: None,
@@ -200,17 +202,36 @@ unsafe extern "C" fn create_loc_conf(cf: *mut ngx_conf_t) -> *mut c_void {
     contained(|| unsafe { in_pool((*cf).pool, Location::default()) }).unwrap_or(ptr::null_mut())
 }
 
+unsafe extern "C" fn preconfiguration(cf: *mut ngx_conf_t) -> ngx_int_t {
+    let mut name = ngx_string!("waf_request_alert");
+    // SAFETY: nginx gives preconfiguration a live cf and owns the returned variable.
+    unsafe {
+        let Some(variable) = ngx_http_add_variable(cf, &mut name, 0).as_mut() else {
+            return NGX_ERROR as _;
+        };
+        variable.get_handler = Some(request::waf_alert_empty);
+    }
+    NGX_OK as _
+}
+
 /// Registers the request handler, after the directives of all levels were merged.
 unsafe extern "C" fn postconfiguration(cf: *mut ngx_conf_t) -> ngx_int_t {
     let body = || {
-        let mut name = ngx_string!("request_id");
+        let mut id = ngx_string!("request_id");
+        let mut alert = ngx_string!("waf_request_alert");
         // SAFETY: nginx passes a live `cf`, and copies the name.
-        let index = unsafe { ngx_http_get_variable_index(cf, &mut name) };
+        let (id, alert) = unsafe {
+            (
+                ngx_http_get_variable_index(cf, &mut id),
+                ngx_http_get_variable_index(cf, &mut alert),
+            )
+        };
         // SAFETY: nginx passes a live `cf`, which nothing else has a reference to here.
         let cf = unsafe { &mut *cf };
         // Negative is NGX_ERROR.
-        let index = ngx_uint_t::try_from(index).ok()?;
-        Module::main_conf_mut(cf)?.request_id = index;
+        let main = Module::main_conf_mut(cf)?;
+        main.request_id = ngx_uint_t::try_from(id).ok()?;
+        main.request_alert = ngx_uint_t::try_from(alert).ok()?;
         let core = NgxHttpCoreModule::main_conf_mut(cf)?;
         let handlers = &mut core.phases[HttpPhase::Preaccess as usize].handlers;
         // SAFETY: nginx made this array for elements of this type. It returns null, or a new
