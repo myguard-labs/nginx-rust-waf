@@ -154,11 +154,14 @@ impl Program {
         }
 
         let mut tree = Tree::new(rules.transforms.len());
+        let first = rules.phase(1);
+        let second = rules.phase(2);
         for (rule, _) in runs.iter().enumerate().filter(|&(_, &runs)| runs) {
+            let phase = u8::from(first.contains(&rule)) | (u8::from(second.contains(&rule)) << 1);
             for link in &rules.links[rules.rule(rule)] {
                 let chain = link.transforms;
                 // Checked by `Build::link`.
-                tree.add(chain.index(), rules.transforms.get(chain));
+                tree.add(chain.index(), rules.transforms.get(chain), phase);
                 build.mark_tx(&rules, link);
             }
         }
@@ -241,6 +244,11 @@ impl Program {
     #[must_use]
     pub fn path(&self, link: usize) -> &[u32] {
         self.tree.path(self.rules.links[link].transforms.index())
+    }
+
+    /// Whether multiple links in this request phase use the node.
+    pub(crate) fn reuses_step(&self, node: u32, phase: u8) -> bool {
+        self.tree.reused(node, phase)
     }
 
     /// The steps of the tree. Node `n` is `steps()[n - 1]`, and its parent has a lower

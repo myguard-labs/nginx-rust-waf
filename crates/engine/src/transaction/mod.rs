@@ -12,6 +12,7 @@
 //! The work on one request has limits. What is left out because of one is never silent:
 //! see [`Flag`].
 
+mod cache;
 mod check;
 mod eval;
 mod report;
@@ -28,6 +29,7 @@ use crate::request::{self, Head, Names, Request};
 use crate::seclang::BodyProcessor;
 use crate::tx;
 
+use cache::Cache;
 use check::Found;
 use eval::{Run, State};
 use report::Flags;
@@ -225,7 +227,8 @@ impl Transaction {
             checks,
             ..
         } = &*self.engine;
-        Run::new(program, limits, &self.request, body, &mut self.state).phase(phase);
+        Run::new(program, limits, &self.request, body, &mut self.state)
+            .phase(phase, &mut Cache::default());
         if !self.state.skips_checks() {
             check::run(
                 checks,
