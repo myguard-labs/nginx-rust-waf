@@ -438,9 +438,10 @@ stage_module_leak_test() {
     ./ci/module-leak-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR"
 }
 
-# Slow, aborted and cancelled requests, and a soak under a hang guard.
+# Client lifecycles, including body callbacks after error-page redirects.
 stage_module_client_test() {
     REFUSE=1 ./ci/module-client-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
+    ./ci/callback/check.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
 }
 
 # nginx and the module with AddressSanitizer, built by the script itself.

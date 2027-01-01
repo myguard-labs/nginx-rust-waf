@@ -58,7 +58,7 @@ fn write_uri(f: &mut Formatter<'_>, text: &[u8]) -> fmt::Result {
 /// The line for a request that a rule refuses. Not "id": the rule has its own line, unless
 /// it has "nolog".
 pub struct Refusal<'a> {
-    /// What nginx answers with.
+    /// The status handed to nginx. A value of 444 closes the connection without a response.
     pub status: u16,
     pub rule: u64,
     /// Why a redirect was not sent.

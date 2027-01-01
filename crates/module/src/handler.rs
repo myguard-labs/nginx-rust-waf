@@ -69,7 +69,7 @@ pub unsafe extern "C" fn preaccess(r: *mut ngx_http_request_t) -> ngx_int_t {
     NGX_DONE as ngx_int_t
 }
 
-/// nginx has the whole body. It never calls this when the client leaves or sends an error.
+/// Completes the inspection and resumes nginx if preaccess is still waiting for the body.
 ///
 /// # Safety
 ///
@@ -79,7 +79,19 @@ unsafe extern "C" fn body_ready(r: *mut ngx_http_request_t) {
     // runs inline. Here nginx either finalizes the response or resumes the phases at
     // preaccess, which has nothing to do a second time. Neither path uses the request again.
     unsafe {
-        let done = contained(|| finish(r));
+        // nginx clears the module context on a redirect. The body callback can still be
+        // pending, but the destination now owns the request's continuation.
+        let waiting = *(*r).ctx.add(Module::module().ctx_index);
+        // A populated slot wraps start's inspection in the live request pool. Taking it
+        // releases the inspection after phase 2, before nginx continues the request.
+        let Some(inspection) = waiting
+            .cast::<Option<Inspection>>()
+            .as_mut()
+            .and_then(Option::take)
+        else {
+            return;
+        };
+        let done = contained(|| finish(r, inspection));
         if let Some(Some(status)) = log_failure(r, done) {
             ngx_http_finalize_request(r, status);
             return;
@@ -307,18 +319,13 @@ unsafe fn new_location(
 ///
 /// # Safety
 ///
-/// The request is live, and [`start`] gave [`Next::Body`] for it.
-unsafe fn finish(r: *mut ngx_http_request_t) -> Result<Option<ngx_int_t>, &'static str> {
+/// The request is live, and `inspection` is its pending inspection from [`start`].
+unsafe fn finish(
+    r: *mut ngx_http_request_t,
+    mut inspection: Inspection,
+) -> Result<Option<ngx_int_t>, &'static str> {
     // SAFETY: the request is live.
     let request = unsafe { &*r };
-    // SAFETY: `start` has put it there, and nothing else has a reference to it. nginx clears
-    // the contexts for another location only, and the phases stood still since then.
-    let waiting = unsafe {
-        let waiting = *request.ctx.add(Module::module().ctx_index);
-        waiting.cast::<Option<Inspection>>().as_mut()
-    };
-    // Taken out, to free it now and not when a slow backend is done.
-    let mut inspection = waiting.and_then(Option::take).ok_or("its state is gone")?;
     #[cfg(feature = "test-panic")]
     {
         let target = RequestLine::new(request.request_line.as_bytes()).target;
