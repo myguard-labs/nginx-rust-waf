@@ -20,9 +20,10 @@ use ahash::RandomState;
 use hashbrown::HashTable;
 
 pub use macros::Variables;
+pub(crate) use macros::{INLINE_PARTS, MeteredVariables, Resolved};
 
 use crate::operators::{Captured, Captures, leading_int};
-use crate::seclang::{Assign, Id, Key, Number, RuleSet, TxName};
+use crate::seclang::{Assign, Id, Key, Number, RuleSet, Text, TxName};
 
 /// The default limit of [`Tx::new`], in bytes.
 pub const DEFAULT_LIMIT: usize = 1 << 20;
@@ -54,6 +55,63 @@ struct Entry {
     name: (u32, u32),
     room: (u32, u32),
     value: Value,
+}
+
+enum ResolvedName<'rules, 'tx> {
+    Fixed(Id<Key>, &'rules [u8]),
+    Dynamic(Resolved<'tx>),
+}
+
+enum Amount<'a> {
+    Fixed(i32),
+    Dynamic(Resolved<'a>),
+}
+
+/// The same operation before and after the assignment's bytes are rendered.
+enum Update<Bytes, Number> {
+    Unset,
+    Set(Bytes),
+    Change(Number, fn(i32, i32) -> i32),
+}
+
+impl<'a> Update<Resolved<'a>, Amount<'a>> {
+    fn resolve(value: Assign, resolve: impl Fn(Id<Text>) -> Option<Resolved<'a>>) -> Option<Self> {
+        Some(match value {
+            Assign::Unset => Self::Unset,
+            Assign::Set(text) => Self::Set(resolve(text)?),
+            Assign::Add(number) | Assign::Subtract(number) => {
+                let to = match value {
+                    Assign::Add(_) => i32::saturating_add,
+                    _ => i32::saturating_sub,
+                };
+                let amount = match number {
+                    Number::Fixed(amount) => Amount::Fixed(amount),
+                    Number::Dynamic(text) => Amount::Dynamic(resolve(text)?),
+                };
+                Self::Change(amount, to)
+            }
+        })
+    }
+
+    fn render<'b>(
+        self,
+        tx: &Tx,
+        rules: &RuleSet,
+        vars: &dyn Variables,
+        buffer: &'b mut Vec<u8>,
+    ) -> Option<Update<&'b [u8], i32>> {
+        Some(match self {
+            Self::Unset => Update::Unset,
+            Self::Set(text) => {
+                tx.copy_pieces(text.pieces(tx, rules, vars), buffer);
+                Update::Set(buffer)
+            }
+            Self::Change(Amount::Fixed(amount), to) => Update::Change(amount, to),
+            Self::Change(Amount::Dynamic(text), to) => {
+                Update::Change(tx.amount(rules, text, vars, buffer)?, to)
+            }
+        })
+    }
 }
 
 /// The TX variables of one request.
@@ -219,40 +277,63 @@ impl Tx {
 
     /// Does one `setvar` of `rules`.
     pub fn set_var(&mut self, rules: &RuleSet, name: TxName, value: Assign, vars: &dyn Variables) {
-        // Both buffers are taken out, so that the store can be changed while they
-        // are in use.
+        self.set_var_with(rules, name, value, vars, None);
+    }
+
+    pub(crate) fn set_var_metered(
+        &mut self,
+        rules: &RuleSet,
+        name: TxName,
+        value: Assign,
+        vars: &dyn MeteredVariables,
+    ) {
+        self.set_var_with(rules, name, value, vars, Some(vars));
+    }
+
+    fn set_var_with(
+        &mut self,
+        rules: &RuleSet,
+        name: TxName,
+        value: Assign,
+        vars: &dyn Variables,
+        meter: Option<&dyn MeteredVariables>,
+    ) {
+        // Keep the buffers separate from the store that the resolved parts borrow.
         let mut name_buffer = std::mem::take(&mut self.name);
-        if self.keys.len() < rules.keys.len() {
-            self.keys.resize(rules.keys.len(), Cell::new(0));
-        }
-        let (name, key): (&[u8], _) = match name {
-            TxName::Fixed(key, written) => (rules.strings.get(written), Some(key)),
-            TxName::Dynamic(text) => {
-                self.expand_into(rules, text, vars, &mut name_buffer);
-                (&name_buffer, None)
+        let mut value_buffer = std::mem::take(&mut self.value);
+        let mut apply = || {
+            let resolve = |text| match meter {
+                Some(meter) => meter.resolve(self, rules, text, true),
+                None => Some(Resolved::Deferred(rules.texts.get(text))),
+            };
+            // Both texts must fit before copying either one and reporting truncation.
+            let name = match name {
+                TxName::Fixed(key, written) => ResolvedName::Fixed(key, rules.strings.get(written)),
+                TxName::Dynamic(text) => ResolvedName::Dynamic(resolve(text)?),
+            };
+            let update = Update::resolve(value, resolve)?;
+            let (name, key): (&[u8], _) = match name {
+                ResolvedName::Fixed(key, name) => (name, Some(key)),
+                ResolvedName::Dynamic(text) => {
+                    self.copy_pieces(text.pieces(self, rules, vars), &mut name_buffer);
+                    (&name_buffer, None)
+                }
+            };
+            let update = update.render(self, rules, vars, &mut value_buffer)?;
+            if self.keys.len() < rules.keys.len() {
+                self.keys.resize(rules.keys.len(), Cell::new(0));
             }
+            let known = key.and_then(|key| self.find_key(key, name));
+            match update {
+                Update::Unset => self.unset(name),
+                Update::Set(value) => self.set(name, value),
+                Update::Change(amount, to) => self.change(known, name, amount, to, vars),
+            }
+            Some(())
         };
-        let known = key.and_then(|key| self.find_key(key, name));
-        match value {
-            Assign::Unset => self.unset(name),
-            Assign::Set(text) => {
-                let mut buffer = std::mem::take(&mut self.value);
-                self.expand_into(rules, text, vars, &mut buffer);
-                self.set(name, &buffer);
-                self.value = buffer;
-            }
-            Assign::Add(number) => {
-                if let Some(amount) = self.amount(rules, number, vars) {
-                    self.change(known, name, amount, i32::saturating_add, vars);
-                }
-            }
-            Assign::Subtract(number) => {
-                if let Some(amount) = self.amount(rules, number, vars) {
-                    self.change(known, name, amount, i32::saturating_sub, vars);
-                }
-            }
-        }
+        apply();
         self.name = name_buffer;
+        self.value = value_buffer;
     }
 
     /// Stores what an operator captured as TX.0, TX.1 and so on. A capture that was
@@ -292,19 +373,20 @@ impl Tx {
     }
 
     /// `None` when the text was cut at the limit: what is left can be another number.
-    fn amount(&mut self, rules: &RuleSet, number: Number, vars: &dyn Variables) -> Option<i32> {
-        let text = match number {
-            Number::Fixed(amount) => return Some(amount),
-            Number::Dynamic(text) => text,
-        };
-        if let &[part] = rules.texts.get(text) {
-            return Some(leading_int(self.part(rules, part, vars)));
+    fn amount(
+        &self,
+        rules: &RuleSet,
+        resolved: Resolved<'_>,
+        vars: &dyn Variables,
+        buffer: &mut Vec<u8>,
+    ) -> Option<i32> {
+        let single = resolved.len() == 1;
+        let mut pieces = resolved.pieces(self, rules, vars);
+        if single {
+            return Some(leading_int(pieces.next().unwrap_or_default()));
         }
-        let mut buffer = std::mem::take(&mut self.value);
-        let whole = self.expand_into(rules, text, vars, &mut buffer);
-        let amount = leading_int(&buffer);
-        self.value = buffer;
-        whole.then_some(amount)
+        let whole = self.copy_pieces(pieces, buffer);
+        whole.then(|| leading_int(buffer))
     }
 
     /// `known` is the entry of `name` when the caller has found it.

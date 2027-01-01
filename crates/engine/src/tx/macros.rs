@@ -23,6 +23,53 @@ pub trait Variables {
     }
 }
 
+/// Keep the common case on the stack. Larger texts can be read again after charging.
+pub(crate) const INLINE_PARTS: usize = 4;
+
+pub(crate) enum Resolved<'a> {
+    Inline {
+        values: [&'a [u8]; INLINE_PARTS],
+        len: usize,
+    },
+    Deferred(&'a [Part]),
+}
+
+/// Resolves one text against the current transaction state and charges its work.
+pub(crate) trait MeteredVariables: Variables {
+    fn resolve<'a>(
+        &'a self,
+        tx: &'a Tx,
+        rules: &'a RuleSet,
+        text: Id<Text>,
+        copies: bool,
+    ) -> Option<Resolved<'a>>;
+}
+
+impl<'a> Resolved<'a> {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Self::Inline { len, .. } => *len,
+            Self::Deferred(parts) => parts.len(),
+        }
+    }
+
+    pub(super) fn pieces(
+        self,
+        tx: &'a Tx,
+        rules: &'a RuleSet,
+        vars: &'a dyn Variables,
+    ) -> impl Iterator<Item = &'a [u8]> {
+        let (values, len, parts) = match self {
+            Self::Inline { values, len } => (values, len, &[][..]),
+            Self::Deferred(parts) => ([&[][..]; INLINE_PARTS], 0, parts),
+        };
+        values
+            .into_iter()
+            .take(len)
+            .chain(parts.iter().map(move |&part| tx.part(rules, part, vars)))
+    }
+}
+
 impl Tx {
     /// The text with its macros replaced. A variable that is missing gives nothing.
     /// A text of one piece is returned where it is; else it is built in `buffer`. A
@@ -34,29 +81,55 @@ impl Tx {
         vars: &'a dyn Variables,
         buffer: &'a mut Vec<u8>,
     ) -> &'a [u8] {
-        match rules.texts.get(text) {
+        self.expand_parts(rules, rules.texts.get(text), vars, buffer)
+    }
+
+    fn expand_parts<'a>(
+        &'a self,
+        rules: &'a RuleSet,
+        parts: &[Part],
+        vars: &'a dyn Variables,
+        buffer: &'a mut Vec<u8>,
+    ) -> &'a [u8] {
+        match parts {
             [] => b"",
             &[part] => self.part(rules, part, vars),
             _ => {
-                self.expand_into(rules, text, vars, buffer);
+                let pieces = parts.iter().map(|&part| self.part(rules, part, vars));
+                self.copy_pieces(pieces, buffer);
                 buffer
             }
         }
     }
 
-    /// Like [`Tx::expand`], always into `buffer`, which is emptied first. False when
-    /// the text was cut.
-    pub(super) fn expand_into(
+    pub(crate) fn render<'a>(
+        &'a self,
+        rules: &'a RuleSet,
+        resolved: Resolved<'a>,
+        vars: &'a dyn Variables,
+        buffer: &'a mut Vec<u8>,
+    ) -> &'a [u8] {
+        match resolved {
+            Resolved::Deferred(parts) => self.expand_parts(rules, parts, vars, buffer),
+            Resolved::Inline { values, len } => match values[..len] {
+                [] => b"",
+                [value] => value,
+                _ => {
+                    self.copy_pieces(values.into_iter().take(len), buffer);
+                    buffer
+                }
+            },
+        }
+    }
+
+    pub(super) fn copy_pieces<'a>(
         &self,
-        rules: &RuleSet,
-        text: Id<Text>,
-        vars: &dyn Variables,
+        pieces: impl Iterator<Item = &'a [u8]>,
         buffer: &mut Vec<u8>,
     ) -> bool {
         buffer.clear();
         let mut cut = false;
-        for &part in rules.texts.get(text) {
-            let piece = self.part(rules, part, vars);
+        for piece in pieces {
             let room = self.limit.saturating_sub(buffer.len());
             cut |= piece.len() > room;
             buffer.extend_from_slice(&piece[..piece.len().min(room)]);
@@ -67,7 +140,7 @@ impl Tx {
         !cut
     }
 
-    pub(super) fn part<'a>(
+    pub(crate) fn part<'a>(
         &'a self,
         rules: &'a RuleSet,
         part: Part,
