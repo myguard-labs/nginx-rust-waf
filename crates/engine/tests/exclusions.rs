@@ -4,6 +4,7 @@
 //! Exclusions made while a request runs, and the extra checks. The results of the rules
 //! are those of libmodsecurity 3.0.19, as in `vectors/transaction`.
 
+use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
@@ -131,6 +132,29 @@ SecRule ARGS|REQUEST_COOKIES "@streq x" "id:2,phase:2,pass,log,setvar:tx.n=+1,se
         result(&transaction),
         expected(&[1, 2], Some("1"), Some("ARGS:a"))
     );
+}
+
+#[test]
+fn repeated_exact_selectors_respect_target_exclusions() {
+    let mut rules = String::from(
+        "SecRule REQUEST_METHOD \"@streq GET\" \"id:1,phase:1,pass,log,ctl:ruleRemoveTargetById=2;REQUEST_COOKIES:pick\"\n",
+    );
+    for id in 10..18 {
+        writeln!(
+            rules,
+            r#"SecRule &REQUEST_COOKIES:absent "@eq 0" "id:{id},phase:2,pass,nolog""#,
+        )
+        .unwrap();
+    }
+    rules.push_str(
+        r#"SecRule REQUEST_COOKIES:pick "@streq value" "id:2,phase:2,pass,log,setvar:tx.n=+1"
+SecRule REQUEST_COOKIES:pick|!REQUEST_COOKIES:PICK "@streq value" "id:3,phase:2,pass,log,setvar:tx.n=+1"
+SecRule REQUEST_COOKIES:pick "@streq value" "id:4,phase:2,pass,log,setvar:tx.m=+1"
+"#,
+    );
+    let cookies = format!("Pick=value{}; pICK=value", "; filler=green".repeat(64));
+    let transaction = run(&engine(&rules), "/", &[("Cookie", &cookies)], "");
+    assert_eq!(result(&transaction), expected(&[1, 4], None, Some("2")));
 }
 
 #[test]
