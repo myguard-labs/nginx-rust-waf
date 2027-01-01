@@ -177,6 +177,7 @@ install_regression() {
 
 install_coverage() {
     install_build
+    { command -v gcc >/dev/null && command -v gcov >/dev/null; } || apt_install gcc
     command -v prove >/dev/null || apt_install perl
     local name="cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz"
     download "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v$LLVM_COV_VERSION/$name" \
