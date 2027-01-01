@@ -13,7 +13,7 @@ use super::variables::{Body, Matched, Pairs, Variables, full_name};
 use super::{Choice, Limits};
 use crate::operators::Captures;
 use crate::program::{Final, Matcher, Program};
-use crate::request::{self, Request, ValueId, View};
+use crate::request::{self, ExactIndex, Request, Value, ValueId, View};
 use crate::seclang::{
     Allow, Ctl, Disruptive, Id, IndexList, Key, Link, Mode, Part, RuleSet, Selector, Str, Target,
     Text, Var,
@@ -365,6 +365,8 @@ pub(super) struct Run<'r> {
     incomplete: bool,
     /// What `ctl` removed from it.
     removed: Vec<Target>,
+    // Drop with the phase. Body parsing between phases can extend ARGS.
+    exact_indexes: [ExactIndex; 5],
 }
 
 impl<'r> Run<'r> {
@@ -387,6 +389,7 @@ impl<'r> Run<'r> {
             matches: 0,
             incomplete: false,
             removed: Vec::new(),
+            exact_indexes: Default::default(),
         }
     }
 
@@ -539,21 +542,29 @@ impl<'r> Run<'r> {
         if let Some(mut values) = self.body.request_values(self.view, var) {
             if let Selector::Key(key) = selector {
                 values = values.with_key(key);
-            }
-            for value in values {
-                let item = Item {
-                    var,
-                    name: value.name,
-                    key: NameKey::Request {
-                        key: value.key,
-                        id: value.id,
-                    },
-                    value: value.value,
+                let slot = match var {
+                    Var::RequestHeaders | Var::RequestHeadersNames => Some(0),
+                    Var::RequestCookies | Var::RequestCookiesNames => Some(1),
+                    Var::Args | Var::ArgsNames => Some(2),
+                    Var::ArgsGet | Var::ArgsGetNames => Some(3),
+                    Var::ArgsPost | Var::ArgsPostNames => Some(4),
+                    _ => None,
                 };
-                if self.selects(selector, item) && !take(self, item) {
-                    break;
+                if let Some(slot) = slot.filter(|_| values.indexable()) {
+                    // The callback needs the run, including when it stops early.
+                    let mut index = mem::take(&mut self.exact_indexes[slot]);
+                    let length = values.remaining();
+                    if let Some(matching) = index.matching(&values, key) {
+                        self.each_request(target, matching, take);
+                    } else {
+                        let selected = self.each_request(target, &mut values, take);
+                        index.record_scan(length - values.remaining() - selected);
+                    }
+                    self.exact_indexes[slot] = index;
+                    return;
                 }
             }
+            self.each_request(target, values, take);
             return;
         }
         let changes = matches!(
@@ -585,6 +596,31 @@ impl<'r> Run<'r> {
             }
         }
         self.state.copy = copy;
+    }
+
+    fn each_request(
+        &mut self,
+        target: &Target,
+        values: impl IntoIterator<Item = Value<'r>>,
+        mut take: impl FnMut(&mut Self, Item<'_>) -> bool,
+    ) -> usize {
+        let mut selected = 0;
+        for value in values {
+            selected += 1;
+            let item = Item {
+                var: target.var,
+                name: value.name,
+                key: NameKey::Request {
+                    key: value.key,
+                    id: value.id,
+                },
+                value: value.value,
+            };
+            if self.selects(target.selector, item) && !take(self, item) {
+                break;
+            }
+        }
+        selected
     }
 
     /// Copies the values that are selected, as far as the work limit allows.

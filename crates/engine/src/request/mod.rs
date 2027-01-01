@@ -721,6 +721,30 @@ impl Values<'_> {
             ..self
         }
     }
+
+    pub(crate) fn remaining(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(crate) fn indexable(&self) -> bool {
+        INDEX_SIZES.contains(&self.remaining())
+    }
+}
+
+impl<'a> Values<'a> {
+    fn value_at(&self, index: usize, entry: &Entry) -> Value<'a> {
+        let name = self.view.bytes(entry.name);
+        Value {
+            id: ValueId((index as u32) << 1 | u32::from(self.names)),
+            key: entry.key,
+            name,
+            value: if self.names {
+                name
+            } else {
+                self.view.bytes(entry.value)
+            },
+        }
+    }
 }
 
 impl<'a> Iterator for Values<'a> {
@@ -734,24 +758,208 @@ impl<'a> Iterator for Values<'a> {
             if self.key.is_some() && self.key != entry.key {
                 continue;
             }
-            let name = self.view.bytes(entry.name);
-            return Some(Value {
-                id: ValueId((index as u32) << 1 | u32::from(self.names)),
-                key: entry.key,
-                name,
-                value: if self.names {
-                    name
-                } else {
-                    self.view.bytes(entry.value)
-                },
-            });
+            return Some(self.value_at(index, entry));
         }
+    }
+}
+
+// Skip small collections and bound each allocation to 32 KiB.
+const INDEX_SIZES: Range<usize> = 64..4097;
+// Wait until scans have skipped the equivalent of eight full passes before paying
+// to collect and sort offsets. Early exits and dense matches do less skipped work.
+const INDEX_PASSES: usize = 8;
+
+/// One collection in one evaluation phase. All its selectors begin at the same
+/// offset and have the same range, including when they select names or count.
+#[derive(Default)]
+pub(crate) struct ExactIndex {
+    skipped: usize,
+    /// Ordered by (key number, original entry offset).
+    offsets: Option<Vec<(u32, u32)>>,
+}
+
+impl ExactIndex {
+    pub(crate) fn matching<'i, 'a>(
+        &'i mut self,
+        values: &Values<'a>,
+        key: Id<Key>,
+    ) -> Option<impl Iterator<Item = Value<'a>> + use<'i, 'a>> {
+        let length = values.remaining();
+        if self.offsets.is_none() {
+            if !values.indexable()
+                || self.skipped < length * INDEX_PASSES
+                || self.skipped == usize::MAX
+            {
+                return None;
+            }
+            let mut offsets = Vec::new();
+            #[cfg(test)]
+            let capacity =
+                tests::FAIL_INDEX_RESERVE.with(|fail| if fail.get() { usize::MAX } else { length });
+            #[cfg(not(test))]
+            let capacity = length;
+            if offsets.try_reserve_exact(capacity).is_err() {
+                // Keep scanning for the rest of the phase, including after a failure.
+                self.skipped = usize::MAX;
+                return None;
+            }
+            for (relative, entry) in values.entries.as_slice().iter().enumerate() {
+                if let Some(key) = entry.key {
+                    // Both fit in u32: keys wrap an existing u32, and entry
+                    // offsets are bounded by SLOTS + 3 * MAX_ITEMS.
+                    offsets.push((key.index() as u32, (values.next + relative) as u32));
+                }
+            }
+            offsets.sort_unstable();
+            self.offsets = Some(offsets);
+        }
+        let offsets = self.offsets.as_deref()?;
+        let key = key.index() as u32;
+        let start = offsets.partition_point(|&(number, _)| number < key);
+        let matching = &offsets[start..];
+        let end = matching.partition_point(|&(number, _)| number == key);
+        let values = values.clone();
+        Some(matching[..end].iter().map(move |&(_, offset)| {
+            let offset = offset as usize;
+            values.value_at(offset, &values.view.request.entries[offset])
+        }))
+    }
+
+    pub(crate) fn record_scan(&mut self, skipped: usize) {
+        self.skipped = self.skipped.saturating_add(skipped);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Span;
+    use std::cell::Cell;
+
+    use super::{ExactIndex, Head, Limits, Names, Request, Span, Var};
+    use crate::seclang::{MemoryLoader, Source, Support, load};
+
+    thread_local! {
+        pub(super) static FAIL_INDEX_RESERVE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    fn names() -> Names {
+        let source = Source {
+            name: "exact.conf".into(),
+            bytes: (&br#"SecRule REQUEST_HEADERS:pick|REQUEST_HEADERS:other|REQUEST_HEADERS:absent "@streq first" "id:1,phase:1,pass""#[..]).into(),
+        };
+        let loaded = load(
+            source,
+            &MemoryLoader::default(),
+            &Support::crs(),
+            &crate::seclang::Limits::default(),
+        )
+        .unwrap();
+        Names::new(&loaded.rules)
+    }
+
+    fn headers(length: usize, names: &Names) -> Request {
+        let head = Head {
+            method: b"GET",
+            target: b"/",
+            protocol: b"HTTP/1.1",
+            remote_addr: b"",
+            unique_id: b"",
+        };
+        let mut headers = vec![(&b"other"[..], &b"padding"[..]); length];
+        headers[0] = (b"Pick", b"first");
+        headers[length - 1] = (b"pIcK", b"last");
+        Request::new(
+            &head,
+            headers,
+            names,
+            &Limits {
+                headers: length,
+                ..Limits::default()
+            },
+        )
+    }
+
+    #[test]
+    fn exact_index_bounds_visits_and_allocation() {
+        let names = names();
+        let pick = names.get(b"pick").unwrap();
+        let absent = names.get(b"absent").unwrap();
+        for (length, selectors, expected_visits, expected_bytes) in [
+            (32, 32, 1024, 0),
+            (63, 32, 2016, 0),
+            (64, 1, 64, 0),
+            (64, 8, 512, 0),
+            (64, 16, 646, 512),
+            (256, 32, 2582, 2048),
+            (1000, 32, 10022, 8000),
+            (4096, 32, 40982, 32768),
+            (4097, 32, 131104, 0),
+        ] {
+            let request = headers(length, &names);
+            let view = request.view(&[]);
+            let mut index = ExactIndex::default();
+            let mut visits = 0;
+            let mut scan_visits = 0;
+            for selector in 0..selectors {
+                let key = if selector % 2 == 0 { pick } else { absent };
+                let var = if selector % 4 < 2 {
+                    Var::RequestHeaders
+                } else {
+                    Var::RequestHeadersNames
+                };
+                let values = view.values(var).unwrap();
+                let mut scan = values.clone().with_key(key);
+                let expected: Vec<_> = scan.by_ref().collect();
+                scan_visits += length - scan.remaining();
+                let unbuilt = index.offsets.is_none();
+                if let Some(matching) = index.matching(&values, key) {
+                    if unbuilt {
+                        visits += length; // One pass over request entries to construct the index.
+                    }
+                    let found: Vec<_> = matching.collect();
+                    visits += found.len();
+                    assert_eq!(found, expected);
+                } else {
+                    visits += length;
+                    index.record_scan(length - expected.len());
+                }
+            }
+            let bytes = index
+                .offsets
+                .as_ref()
+                .map_or(0, |offsets| offsets.capacity() * size_of::<(u32, u32)>());
+            println!(
+                "{length} entries, {selectors} selectors: {scan_visits} scan visits, {visits} candidate visits, {bytes} allocated bytes"
+            );
+            assert_eq!(
+                visits, expected_visits,
+                "{length} entries, {selectors} selectors"
+            );
+            assert_eq!(
+                bytes, expected_bytes,
+                "{length} entries, {selectors} selectors"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_index_reservation_failure_sticks_to_scans() {
+        let names = names();
+        let key = names.get(b"pick").unwrap();
+        let request = headers(64, &names);
+        let values = request.view(&[]).values(Var::RequestHeaders).unwrap();
+        let mut index = ExactIndex::default();
+        index.record_scan(64 * super::INDEX_PASSES);
+        FAIL_INDEX_RESERVE.set(true);
+        let refused = index.matching(&values, key).is_none();
+        FAIL_INDEX_RESERVE.set(false);
+        assert!(refused);
+        assert_eq!(index.skipped, usize::MAX);
+        index.record_scan(62);
+        assert!(index.matching(&values, key).is_none());
+        assert!(index.offsets.is_none());
+        let found: Vec<_> = values.with_key(key).map(|value| value.value).collect();
+        assert_eq!(found, [&b"first"[..], &b"last"[..]]);
+    }
 
     /// An offset that reaches the body bit has no span, so no offset is taken for one in
     /// the body.

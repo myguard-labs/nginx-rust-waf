@@ -1129,3 +1129,101 @@ SecRule ARGS_GET:v "@streq first" "id:5,phase:2,pass,log,t:lowercase"
         Some(&b"[first][second][first]"[..])
     );
 }
+
+#[test]
+fn repeated_exact_selectors_keep_collection_order_across_phases() {
+    let target = format!("/?v=first{}&V=second", "&filler=green".repeat(64));
+    let body = format!("V=third{}&v=fourth", "&filler=blue".repeat(64));
+    let cookie = format!("Pick=one{}; pICK=two", "; filler=green".repeat(64));
+    let mut headers = vec![("X-Filler", "green"); 64];
+    headers.splice(0..0, [("X-Pick", "one")]);
+    headers.extend([
+        ("x-pICK", "two"),
+        ("Cookie", cookie.as_str()),
+        ("Content-Type", "application/x-www-form-urlencoded"),
+    ]);
+
+    let mut rules = String::new();
+    let mut id = 100;
+    for (phase, var) in [
+        (1, "ARGS"),
+        (2, "ARGS"),
+        (2, "ARGS_GET"),
+        (2, "ARGS_POST"),
+        (2, "REQUEST_HEADERS"),
+        (2, "REQUEST_COOKIES"),
+    ] {
+        for _ in 0..8 {
+            id += 1;
+            writeln!(
+                rules,
+                r#"SecRule &{var}:absent "@eq 0" "id:{id},phase:{phase},pass,nolog""#,
+            )
+            .unwrap();
+        }
+    }
+    rules.push_str(
+        r#"SecRule &ARGS:v "@eq 2" "id:1,phase:1,pass,log"
+SecRule &ARGS:v "@eq 4" "id:2,phase:2,pass,log"
+SecRule &ARGS_GET:v "@eq 2" "id:3,phase:2,pass,log"
+SecRule &ARGS_POST:v "@eq 2" "id:4,phase:2,pass,log"
+SecRule &REQUEST_HEADERS:x-pick "@eq 2" "id:5,phase:2,pass,log"
+SecRule &REQUEST_COOKIES:pick "@eq 2" "id:6,phase:2,pass,log"
+SecRule ARGS:v "@rx ^(first|second|third|fourth)$" "id:7,phase:2,pass,log,capture,setvar:tx.values=%{tx.values}[%{tx.1}]"
+SecRule ARGS_NAMES:v "@rx ^([Vv])$" "id:8,phase:2,pass,log,capture,setvar:tx.names=%{tx.names}%{tx.1}"
+SecRule REQUEST_HEADERS_NAMES:X-Pick "@rx ^(X-Pick|x-pICK)$" "id:9,phase:2,pass,log,capture,setvar:tx.headers=%{tx.headers}[%{tx.1}]"
+SecRule REQUEST_COOKIES_NAMES:Pick "@rx ^(Pick|pICK)$" "id:10,phase:2,pass,log,capture,setvar:tx.cookies=%{tx.cookies}[%{tx.1}]"
+SecRule &ARGS:absent "@eq 0" "id:11,phase:2,pass,log"
+"#,
+    );
+    let engine = engine(&rules);
+    let case = Case {
+        request: ["POST", &target, "1.1"],
+        headers,
+        body: body.into(),
+        ..Case::default()
+    };
+    let transaction = run(engine, &case);
+    assert_eq!(ids(&transaction), (1..=11).collect::<Vec<_>>());
+    for (name, value) in [
+        ("values", "[first][second][third][fourth]"),
+        ("names", "vVVv"),
+        ("headers", "[X-Pick][x-pICK]"),
+        ("cookies", "[Pick][pICK]"),
+    ] {
+        assert_eq!(
+            transaction.tx(name.as_bytes()),
+            Some(value.as_bytes()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn repeated_exact_selectors_charge_the_same_work_as_scans() {
+    let mut rules = String::new();
+    for id in 10..18 {
+        writeln!(
+            rules,
+            r#"SecRule &ARGS:absent "@eq 0" "id:{id},phase:1,pass,nolog""#,
+        )
+        .unwrap();
+    }
+    rules.push_str(
+        r#"SecRule ARGS:pick|&ARGS:pick "@streq 2" "id:1,phase:1,pass,log,setvar:tx.n=1""#,
+    );
+    let query = format!("Pick={}&pick=green", "x".repeat(100));
+    let limits = Limits {
+        work: 99,
+        ..Limits::default()
+    };
+    for query in [
+        query.clone(),
+        format!("{query}{}", "&filler=green".repeat(64)),
+    ] {
+        let transaction = get(&rules, limits, &query);
+        assert_eq!(flag_events(&transaction), [(Flag::WorkLimit, Some(8))]);
+        assert_eq!(ids(&transaction), [1]);
+        assert_eq!(transaction.tx(b"n"), Some(&b"1"[..]));
+    }
+}
