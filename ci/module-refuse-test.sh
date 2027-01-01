@@ -25,14 +25,14 @@ fail() {
 
 # --- configuration ---------------------------------------------------------------------
 
-mkdir "$WORK/etc" "$WORK/html" "$WORK/html/blocked" "$WORK/dav"
+mkdir "$WORK/etc" "$WORK/html" "$WORK/html/blocked"
+mkdir -m 700 "$WORK/dav"
 echo page >"$WORK/html/page.html"
 echo own page >"$WORK/html/403.html"
 echo own page >"$WORK/html/blocked/index.html"
 # As root, the workers run as another user, who must be able to use these.
 chmod 711 "$WORK"
 chmod -R a+rX "$WORK/html"
-chmod 777 "$WORK/dav"
 
 cat >"$WORK/etc/rules" <<'RULES'
 SecRule ARGS:skip "@streq rule" "id:99,phase:1,pass,nolog,ctl:ruleRemoveById=1"
@@ -178,6 +178,10 @@ backend_saw() {
 
 nginx -c "$WORK/etc/nginx.conf" 2>"$WORK/start.log" ||
     fail "nginx did not start: $(tail -n5 "$WORK/start.log")"
+# A root master assigns its client-body directory to the configured worker.
+if ((EUID == 0)); then
+    chown --reference="$WORK/client_body" "$WORK/dav"
+fi
 [ "$(get /page.html)" = page ] || fail "no answer"
 new_lines >"$WORK/first.log"
 
