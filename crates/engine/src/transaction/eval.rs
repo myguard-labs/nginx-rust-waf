@@ -7,12 +7,13 @@ use std::cell::Cell;
 use std::io::Write as _;
 use std::mem;
 
+use super::cache::{Cache, Output, Span};
 use super::report::{Decision, Event, Flag, Flags, Message, Report};
 use super::variables::{Body, Matched, Pairs, Variables, full_name};
 use super::{Choice, Limits};
 use crate::operators::Captures;
 use crate::program::{Final, Matcher, Program};
-use crate::request::{self, Request, View};
+use crate::request::{self, Request, ValueId, View};
 use crate::seclang::{
     Allow, Assign, Ctl, Disruptive, Id, IndexList, Key, Link, Mode, Number, Part, RuleSet,
     Selector, Str, Target, Text, TxName, Var,
@@ -213,11 +214,32 @@ impl<'a> Item<'a> {
 /// How the name of a value compares with a key of a rule.
 #[derive(Clone, Copy)]
 enum NameKey {
-    /// It was looked up already.
-    Number(Option<Id<Key>>),
+    /// The request keeps this value and has looked up its key.
+    Request {
+        key: Option<Id<Key>>,
+        id: ValueId,
+    },
     Text,
     /// It is the count of a whole variable and has no name.
     All,
+}
+
+/// Where the current transform result lives.
+#[derive(Clone, Copy)]
+enum Input {
+    Original,
+    Scratch,
+    Cached(Span),
+}
+
+impl Input {
+    fn bytes<'a>(self, original: &'a [u8], scratch: &'a [u8], cache: &'a Cache) -> &'a [u8] {
+        match self {
+            Self::Original => original,
+            Self::Scratch => scratch,
+            Self::Cached(span) => cache.bytes(span),
+        }
+    }
 }
 
 /// One phase on one request.
@@ -228,6 +250,7 @@ pub(super) struct Run<'r> {
     view: View<'r>,
     body: &'r Body<'r>,
     state: &'r mut State,
+    phase_bit: u8,
     /// The link that is running.
     at: usize,
     /// Its values that matched.
@@ -252,6 +275,7 @@ impl<'r> Run<'r> {
             view: request.view(body.bytes),
             body,
             state,
+            phase_bit: 0,
             at: 0,
             matches: 0,
             incomplete: false,
@@ -260,7 +284,8 @@ impl<'r> Run<'r> {
     }
 
     /// Call it only when the state is not done.
-    pub fn phase(mut self, phase: usize) {
+    pub fn phase(mut self, phase: usize, cache: &mut Cache) {
+        self.phase_bit = 1 << (phase - 1);
         // What is left here is `allow:phase` of an earlier one.
         self.state.allow = None;
         let rules = self.rules.phase(phase);
@@ -269,7 +294,7 @@ impl<'r> Run<'r> {
             let mut next = rule + 1;
             if self.program.runs(rule) && !self.is_removed(rule) {
                 // Never back, so that the loop ends.
-                next = next.max(self.rule(rule));
+                next = next.max(self.rule(rule, cache));
                 if self.state.ends_phase() {
                     break;
                 }
@@ -285,12 +310,12 @@ impl<'r> Run<'r> {
     }
 
     /// Gives the rule to go on with, 0 for the next one.
-    fn rule(&mut self, rule: usize) -> usize {
+    fn rule(&mut self, rule: usize, cache: &mut Cache) -> usize {
         let links = self.rules.rule(rule);
         self.state.matched.clear();
         for link in links.clone() {
             self.at = link;
-            let matched = self.link(&self.rules.links[link]);
+            let matched = self.link(&self.rules.links[link], cache);
             self.state.see_limits(Some(link));
             if !matched {
                 return 0;
@@ -332,7 +357,7 @@ impl<'r> Run<'r> {
     }
 
     /// Whether any value matched. All of them are inspected.
-    fn link(&mut self, link: &Link) -> bool {
+    fn link(&mut self, link: &Link, cache: &mut Cache) -> bool {
         let Some(matcher) = self.program.matcher(self.at) else {
             self.set_vars();
             return true;
@@ -342,9 +367,9 @@ impl<'r> Run<'r> {
         self.find_removed();
         for target in self.rules.targets.get(link.targets) {
             if target.count {
-                self.count(link, matcher, target);
+                self.count(link, matcher, target, cache);
             } else {
-                self.values(link, matcher, target);
+                self.values(link, matcher, target, cache);
             }
         }
         self.matches > 0
@@ -360,7 +385,7 @@ impl<'r> Run<'r> {
         }
     }
 
-    fn count(&mut self, link: &Link, matcher: &Matcher, target: &Target) {
+    fn count(&mut self, link: &Link, matcher: &Matcher, target: &Target, cache: &mut Cache) {
         let same = |other: &Target| other.var == target.var && other.selector == target.selector;
         if self.removed.iter().any(same) {
             return;
@@ -392,12 +417,12 @@ impl<'r> Run<'r> {
             key,
             value: &digits[..length],
         };
-        self.inspect(link, matcher, item);
+        self.inspect(link, matcher, item, cache);
     }
 
-    fn values(&mut self, link: &Link, matcher: &Matcher, target: &Target) {
+    fn values(&mut self, link: &Link, matcher: &Matcher, target: &Target, cache: &mut Cache) {
         self.each(target, |run, item| {
-            run.is_excluded(link, item) || run.inspect(link, matcher, item)
+            run.is_excluded(link, item) || run.inspect(link, matcher, item, cache)
         });
     }
 
@@ -412,7 +437,10 @@ impl<'r> Run<'r> {
                 let item = Item {
                     var,
                     name: value.name,
-                    key: NameKey::Number(value.key),
+                    key: NameKey::Request {
+                        key: value.key,
+                        id: value.id,
+                    },
                     value: value.value,
                 };
                 if self.selects(selector, item) && !take(self, item) {
@@ -487,7 +515,7 @@ impl<'r> Run<'r> {
     fn selects(&self, selector: Selector, item: Item<'_>) -> bool {
         match (selector, item.key) {
             (Selector::All, _) => true,
-            (Selector::Key(key), NameKey::Number(number)) => number == Some(key),
+            (Selector::Key(key), NameKey::Request { key: number, .. }) => number == Some(key),
             (Selector::Key(key), NameKey::Text | NameKey::All) => {
                 self.rules.keys.get(key).eq_ignore_ascii_case(item.name)
             }
@@ -524,40 +552,72 @@ impl<'r> Run<'r> {
     /// Transforms a value and gives it to the operator: the result, or with multiMatch
     /// the value itself and then every result that is different from the one before it.
     /// False when the link had enough matches before it: this value is not inspected.
-    fn inspect(&mut self, link: &Link, matcher: &Matcher, item: Item<'_>) -> bool {
+    fn inspect(
+        &mut self,
+        link: &Link,
+        matcher: &Matcher,
+        item: Item<'_>,
+        cache: &mut Cache,
+    ) -> bool {
         if self.matches >= self.limits.matches {
             self.flag(Flag::MatchesLimit);
             return false;
         }
         let mut current = mem::take(&mut self.state.current);
         let mut next = mem::take(&mut self.state.next);
-        let mut changed = false;
+        let mut input = Input::Original;
         let mut whole = true;
         if link.multi_match {
             self.check(link, matcher, item);
         }
+        let mut id = match item.key {
+            NameKey::Request { id, .. } => Some(id),
+            NameKey::Text | NameKey::All => None,
+        };
         for &node in self.program.path(self.at) {
-            let step = self.program.steps()[node as usize - 1].transformation;
-            let value = if changed { &current } else { item.value };
+            let value = input.bytes(item.value, &current, cache);
             if !self.state.charge(value.len()) {
                 whole = false;
                 break;
             }
-            if step.apply_mapped(value, &mut next, self.rules.unicode_map.as_deref()) {
-                mem::swap(&mut current, &mut next);
-                changed = true;
-                if link.multi_match {
-                    if self.matches >= self.limits.matches {
-                        self.flag(Flag::MatchesLimit);
-                        break;
-                    }
-                    let value = &current;
-                    self.check(link, matcher, Item { value, ..item });
+            // After the shared prefix, no descendant can be reused either.
+            id = id.filter(|_| self.program.reuses_step(node, self.phase_bit));
+            let key = id.map(|id| (id, node));
+            let changed = match key.and_then(|key| cache.get(key)) {
+                Some(Output::Same) => false,
+                Some(Output::Changed(span)) => {
+                    input = Input::Cached(span);
+                    true
                 }
+                None => {
+                    let step = self.program.steps()[node as usize - 1].transformation;
+                    let changed =
+                        step.apply_mapped(value, &mut next, self.rules.unicode_map.as_deref());
+                    #[cfg(test)]
+                    {
+                        cache.applications += 1;
+                    }
+                    if let Some(key) = key {
+                        cache.record(key, changed.then_some(&next));
+                    }
+                    if changed {
+                        mem::swap(&mut current, &mut next);
+                        input = Input::Scratch;
+                    }
+                    changed
+                }
+            };
+            if changed && link.multi_match {
+                if self.matches >= self.limits.matches {
+                    self.flag(Flag::MatchesLimit);
+                    break;
+                }
+                let value = input.bytes(item.value, &current, cache);
+                self.check(link, matcher, Item { value, ..item });
             }
         }
         if whole && !link.multi_match {
-            let value = if changed { &current } else { item.value };
+            let value = input.bytes(item.value, &current, cache);
             self.check(link, matcher, Item { value, ..item });
         }
         self.state.current = current;
@@ -816,5 +876,237 @@ impl<'r> Run<'r> {
 
     fn flag(&mut self, flag: Flag) {
         self.state.flag(flag, Some(self.at));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::request::{Head, Names};
+    use crate::seclang::{MemoryLoader, Source, Support, load};
+    use crate::transaction::variables::NoVariables;
+    use std::collections::BTreeMap;
+
+    fn program(rules: &str) -> Program {
+        let loaded = load(
+            Source {
+                name: "cache.conf".into(),
+                bytes: rules.as_bytes().into(),
+            },
+            &MemoryLoader::default(),
+            &Support::crs(),
+            &crate::seclang::Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            loaded.report.skipped_rules(),
+            0,
+            "{:?}",
+            loaded.report.skips
+        );
+        let program = Program::new(loaded.rules);
+        assert!(program.refused().is_empty(), "{:?}", program.refused());
+        program
+    }
+
+    fn request(program: &Program, target: &[u8], limits: &Limits) -> Request {
+        let head = Head {
+            method: b"GET",
+            target,
+            protocol: b"HTTP/1.1",
+            remote_addr: b"192.0.2.1",
+            unique_id: b"id",
+        };
+        Request::new(&head, [], &Names::new(program.rules()), &limits.request)
+    }
+
+    fn evaluate(program: &Program, target: &[u8], limits: &Limits, cache: &mut Cache) -> State {
+        let request = request(program, target, limits);
+        let mut state = State::new(limits, Choice::new(None), program.rules().mode);
+        Run::new(program, limits, &request, &Body::default(), &mut state).phase(1, cache);
+        state
+    }
+
+    fn same_results(a: &State, b: &State) {
+        let tx = |state: &State| {
+            state
+                .tx
+                .iter(&NoVariables)
+                .map(|(name, value)| (name.to_vec(), value.to_vec()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        assert_eq!(a.report.events(), b.report.events());
+        assert_eq!(a.decision, b.decision);
+        assert_eq!(tx(a), tx(b));
+        assert_eq!(a.work_left.get(), b.work_left.get());
+        assert_eq!(a.work_over.get(), b.work_over.get());
+    }
+
+    #[test]
+    fn transform_cache_replays_checkpoints_and_uses_fewer_applications() {
+        let program = program(
+            r#"SecRule ARGS:v "@rx (?s)^(.*)$" "id:1,phase:1,pass,log,t:lowercase,t:removeNulls,multiMatch,capture,logdata:%{tx.1},setvar:tx.order=%{tx.order}[%{MATCHED_VAR}]"
+SecRule ARGS_GET:v "@rx (?s)^(.*)$" "id:2,phase:1,pass,log,t:lowercase,t:removeNulls,multiMatch,capture,logdata:%{tx.1},setvar:tx.order=%{tx.order}[%{MATCHED_VAR}]"
+SecRule ARGS:v "@streq ab" "id:3,phase:1,pass,log,t:lowercase,t:removeWhitespace"
+SecRule ARGS_NAMES:v "@streq v" "id:4,phase:1,pass,log,t:lowercase,setvar:tx.names=+1"
+SecAction "id:5,phase:1,pass,nolog,setvar:tx.x=FIRST"
+SecRule TX:x "@streq first" "id:6,phase:1,pass,log,t:lowercase,setvar:tx.x=SECOND,chain"
+    SecRule MATCHED_VAR "@streq first" "t:lowercase"
+SecRule TX:x "@streq second" "id:7,phase:1,pass,log,t:lowercase"
+SecRule &ARGS:v "@eq 4" "id:8,phase:1,pass,log,t:lowercase"
+"#,
+        );
+        let target = b"/?v=A+B&v=a&v=%00&v=B";
+        for matches in [1000, 2] {
+            let limits = Limits {
+                matches,
+                ..Limits::default()
+            };
+            let mut off = Cache::new(0);
+            let mut full = Cache::new(512);
+            let mut on = Cache::default();
+            let expected = evaluate(&program, target, &limits, &mut off);
+            let hit = evaluate(&program, target, &limits, &mut on);
+            let saturated = evaluate(&program, target, &limits, &mut full);
+            same_results(&expected, &hit);
+            same_results(&expected, &saturated);
+            assert_eq!(off.heap_bytes(), 0);
+            assert!(full.heap_bytes() <= 512);
+            assert!(
+                on.applications < off.applications,
+                "shared prefixes must reduce transform applications: {} vs {}",
+                on.applications,
+                off.applications
+            );
+            if matches == 1000 {
+                assert_eq!((off.applications, on.applications), (32, 20));
+                assert!(
+                    on.applications < full.applications && full.applications < off.applications
+                );
+                eprintln!(
+                    "transform applications off/full/hit: {}/{}/{}",
+                    off.applications, full.applications, on.applications
+                );
+                assert_eq!(
+                    hit.tx.get(b"order", &NoVariables),
+                    Some(&b"[A B][a b][a][\0][][B][b][A B][a b][a][\0][][B][b]"[..])
+                );
+                assert_eq!(hit.tx.get(b"names", &NoVariables), Some(&b"4"[..]));
+                assert_eq!(hit.tx.get(b"x", &NoVariables), Some(&b"SECOND"[..]));
+                let ids: Vec<_> = hit
+                    .report
+                    .events()
+                    .iter()
+                    .filter_map(|event| match event {
+                        Event::Rule(message) => Some(message.id),
+                        Event::Flag { .. } => None,
+                    })
+                    .collect();
+                assert_eq!(ids, [1, 2, 3, 4, 6, 7, 8]);
+            } else {
+                assert!(hit.report.has(Flag::MatchesLimit));
+            }
+        }
+    }
+
+    #[test]
+    fn transform_cache_charges_each_step_at_work_boundaries() {
+        let program = program(
+            r#"SecRule ARGS:v "@rx ^a+$" "id:1,phase:1,pass,log,t:lowercase"
+SecRule ARGS:v "@rx ^a+$" "id:2,phase:1,pass,log,t:lowercase"
+"#,
+        );
+        let mut target = b"/?v=".to_vec();
+        target.extend_from_slice(&[b'A'; 65]);
+        // Each matching rule needs 65 each for its transform, operator and matched value.
+        for work in [194, 195, 259, 260, 324, 325, 389, 390] {
+            let limits = Limits {
+                work,
+                ..Limits::default()
+            };
+            let mut off = Cache::new(0);
+            let mut on = Cache::default();
+            let expected = evaluate(&program, &target, &limits, &mut off);
+            let hit = evaluate(&program, &target, &limits, &mut on);
+            same_results(&expected, &hit);
+            assert_eq!(hit.report.has(Flag::WorkLimit), work < 390, "{work}");
+            let matched = hit
+                .report
+                .events()
+                .iter()
+                .filter(|event| matches!(event, Event::Rule(_)))
+                .count();
+            assert_eq!(
+                matched,
+                usize::from(work >= 195) + usize::from(work >= 390),
+                "{work}"
+            );
+            assert_eq!(on.applications, 1, "{work}");
+            assert_eq!(off.applications, 1 + usize::from(work >= 260), "{work}");
+        }
+    }
+
+    #[test]
+    fn transform_cache_caps_allocated_bytes_and_keeps_prior_results() {
+        let program = program("");
+        let request = request(&program, b"/?v=a", &Limits::default());
+        let id = request
+            .view(&[])
+            .values(Var::Args)
+            .unwrap()
+            .next()
+            .unwrap()
+            .id;
+        let mut cache = Cache::default();
+        let mib = 1 << 20;
+        let bytes = vec![b'a'; mib];
+        cache.record((id, 1), Some(&bytes));
+        cache.record((id, 2), Some(&bytes));
+        assert!(cache.heap_bytes() > 2 * mib);
+        cache.record((id, 3), Some(&bytes));
+        assert!(cache.get((id, 3)).is_none());
+        let Some(Output::Changed(span)) = cache.get((id, 1)) else {
+            panic!("the first cache entry must survive a full cache");
+        };
+        assert_eq!(cache.bytes(span), &bytes);
+        // Keep adding zero-output entries until the table also reaches its limit.
+        let mut node = 4;
+        loop {
+            assert!(node < 1 << 20);
+            cache.record((id, node), None);
+            if cache.get((id, node)).is_none() {
+                break;
+            }
+            node += 1;
+        }
+        assert!(cache.heap_bytes() < cache.peak_bytes);
+        assert!(cache.peak_bytes <= 4 * mib);
+        eprintln!(
+            "cache retained/peak bytes: {}/{}",
+            cache.heap_bytes(),
+            cache.peak_bytes
+        );
+        assert!(matches!(cache.get((id, node - 1)), Some(Output::Same)));
+        assert_eq!(cache.bytes(span), &bytes);
+    }
+
+    #[test]
+    fn transform_cache_single_use_keeps_the_two_scratch_buffers() {
+        let program = program(
+            r#"SecRule ARGS:v "@streq ab" "id:1,phase:1,pass,log,t:lowercase,t:removeWhitespace"
+SecRule ARGS:v "@streq ab" "id:2,phase:2,pass,log,t:lowercase,t:removeWhitespace"
+"#,
+        );
+        let mut off = Cache::new(0);
+        let mut on = Cache::default();
+        let limits = Limits::default();
+        let expected = evaluate(&program, b"/?v=A+B", &limits, &mut off);
+        let actual = evaluate(&program, b"/?v=A+B", &limits, &mut on);
+        same_results(&expected, &actual);
+        assert_eq!(on.applications, 2);
+        assert_eq!(on.applications, off.applications);
+        assert_eq!(on.heap_bytes(), 0);
+        assert_eq!(actual.current.capacity(), expected.current.capacity());
+        assert_eq!(actual.next.capacity(), expected.next.capacity());
     }
 }

@@ -1107,3 +1107,25 @@ SecRule REQUEST_METHOD "@streq GET" "id:7,phase:2,pass,log,setvar:'tx.all=%{tx.o
     let all = transaction.tx(b"all");
     assert_eq!(all, Some(&b"TX:mykey TX:MYkey TX:MyKey"[..]));
 }
+
+#[test]
+fn shared_transforms_keep_query_and_form_values_in_order() {
+    let rules = r#"SecRule ARGS_GET:v "@streq first" "id:1,phase:1,pass,log,t:lowercase"
+SecRule ARGS:v "@streq first" "id:2,phase:1,pass,log,t:lowercase"
+SecRule ARGS:v "@rx ^(first|second)$" "id:3,phase:2,pass,log,t:lowercase,capture,setvar:tx.values=%{tx.values}[%{tx.1}]"
+SecRule ARGS_POST:v "@streq second" "id:4,phase:2,pass,log,t:lowercase"
+SecRule ARGS_GET:v "@streq first" "id:5,phase:2,pass,log,t:lowercase"
+"#;
+    let case = Case {
+        request: ["POST", "/?v=FIRST", "1.1"],
+        headers: vec![("Content-Type", "application/x-www-form-urlencoded")],
+        body: "v=SECOND&v=First".into(),
+        ..Case::default()
+    };
+    let transaction = run(engine(rules), &case);
+    assert_eq!(ids(&transaction), [1, 2, 3, 4, 5]);
+    assert_eq!(
+        transaction.tx(b"values"),
+        Some(&b"[first][second][first]"[..])
+    );
+}
