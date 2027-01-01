@@ -3,10 +3,9 @@
 [![CI][ci-badge]][ci-workflow] [![CodeQL][codeql-badge]][codeql-workflow]
 
 The module reads its directives, loads the rules they name and runs them on the
-line, the headers and the body of each request. It detects only: a match is a line in the
-error log, and nginx serves the request. If
-your practical report says it stopped an attack, bring a chair. We may be here
-some time.
+request line, headers and body. By default nginx serves the request and a rule
+match goes to the error log. On this test branch, `SecRuleEngine On` lets phase 1
+rules [refuse requests](#refused-requests).
 
 ## The two crates
 
@@ -98,7 +97,7 @@ bench gets detention.
 
 | Directive | Meaning |
 | --- | --- |
-| `waf on` or `waf off` | Off by default. On needs a rules file, here or on a level above. Requests are inspected and never blocked. |
+| `waf on` or `waf off` | Off by default. On needs a rules file, here or on a level above. Whether a rule can refuse a request is up to the rules file. |
 | `waf_rules_file <path>` | The rules: one file, which can `Include` others. A relative path is relative to the directory of `nginx.conf`. |
 
 Each is allowed once per `http`, `server` or `location`, and not in an `if`. A
@@ -115,20 +114,22 @@ level that does not set one inherits it from the level above.
   gives a `[warn]` line with file, line and reason, and a last line has the total.
 - nginx loads a rules file once per configuration, for all the places that name
   it by the same path. The rules are freed with that configuration.
-- The module refuses no request yet. It runs `SecRuleEngine On`, and
-  `ctl:ruleEngine=On`, as `DetectionOnly`, so that the rules after a `deny` still
-  run and report. `SecRuleEngine Off` stops the inspection, as in 3.0.19. Each
-  gives one `[warn]` line when the rules file is loaded.
+- Requests are refused only by a rules file with `SecRuleEngine On`. In another
+  one `ctl:ruleEngine=On` works as `DetectionOnly`, unlike in 3.0.19, so that a
+  rule cannot turn blocking on by itself. `SecRuleEngine Off` stops the
+  inspection, as in 3.0.19. Each of these two gives one `[warn]` line when the
+  rules file is loaded.
 - Text from a rules file or a path is cut at 400 bytes in the log, and its control
   characters are escaped.
 
 ## What happens to a request
 
-The module inspects a request in nginx's preaccess phase, in the first location
-with `waf on` that it reaches there. That is once per request: not again after an
-internal redirect or for an error page, and never for a subrequest. A request
-that `return` or a redirect of `rewrite` answers never gets to that phase and is
-not inspected.
+The module inspects the main request in nginx's preaccess phase in locations with
+`waf on`. It runs each rules file at most once per request. An internal redirect,
+including one for an error page, can reach a location with a different rules
+file. After a refusal the module skips further inspection of that request. It
+also skips subrequests and requests that nginx answers before preaccess, for
+example with `return` or a redirect from `rewrite`.
 
 The rules of phase 1 run on the request line and the headers as the client sent
 them. Then nginx reads the body and the rules of phase 2 run. Phase 2 runs for a
@@ -169,6 +170,34 @@ waf: rule matched [id "942100"] [msg "..."] [data "..."] [uri "/page?q=..."]
 When the module fails on a request, by a panic too, nginx serves the request and
 logs `waf: not inspected: <reason>` at level `error`.
 
+### Refused requests
+
+With `SecRuleEngine On` a decision in either request phase ends the original
+request before its content handler or upstream runs. A phase 1 decision skips
+reading the body for inspection. A denial defaults to 403. The module gives nginx the
+status and nginx serves its own error page or the configured `error_page`. If
+the configured error page proxies the request, that upstream receives it
+without another inspection. A status below 300 becomes 403, except 201 and 204.
+
+A `redirect` sets the `Location` header. An empty address, one over 2048 bytes
+or one containing an ASCII control character produces a 403 without that header.
+A `drop` returns nginx's internal status 444, which closes an HTTP/1.x
+connection without a response and resets the HTTP/2 stream. nginx also treats
+408 and 499 as connection-ending statuses.
+
+If the module cannot allocate the refusal marker or prepare the redirect header,
+nginx serves the request. The module logs `waf: not inspected: no memory to
+refuse it` and leaves any unfinished redirect header out of the response.
+
+Each refused request has one line at level `error`, also when the rule has `nolog`:
+
+```text
+waf: refused with status 403 [rule "942100"] [uri "/page?q=..."]
+```
+
+It counts for the limit of lines in a second like the lines of matching rules, so
+under a flood some are left out; an access log has the status of every request.
+
 ### Request bodies
 
 The whole body is read before `allow`, `deny` or `auth_request` decide, up to
@@ -185,10 +214,13 @@ is a body inspected of which nginx has only a part, because a location with `waf
 
 For a `PUT` in a location without a handler like `proxy_pass`, nginx always puts the body
 in a temporary file, because the dav module needs that. A body in a temporary file is read
-from that file. When it cannot be read, the request goes on, the rules of phase 2
-run without the body and the log says `waf: the body is not inspected: <reason>`. For
-a body that the rules did not get whole, rules that read nothing but the error of the
-body are not logged.
+from that file. When the module cannot read or copy it, the request goes on. Phase 2
+rules see an empty body with `INBOUND_DATA_ERROR` set, and the log says
+`waf: the body is not inspected: <reason>`. nginx handles client disconnects and errors
+that prevent the body read from completing. When the module deliberately inspects only
+the first 13107200 bytes, rules can refuse on `INBOUND_DATA_ERROR`, as rule 200104 does.
+For a body that the rules did not get whole, rules that read nothing but the parser error
+are omitted from the log.
 
 The limits, as in libmodsecurity 3.0.19 with its recommended configuration:
 
@@ -328,19 +360,19 @@ report, and checks that the nginx pin is the newest release with a good
 signature. For a fuzz failure it reports the target and the kind of failure, and
 publishes no input.
 
-## The detection-only prototype
+## The prototype
 
 The engine loads SecLang configuration and evaluates it on one request at a time.
 The module gives it the request line, the headers and the body. The
-prototype covers request phases 1 and 2, logs what rules match, and leaves each
-request flowing. Response inspection is later work.
+prototype covers request phases 1 and 2, logs what rules match, and can refuse requests
+in either phase. Response inspection is later work.
 
 The prototype will compare request-side CRS results with libmodsecurity and
 account for each skipped case. It fails open: a rule chain with an unsupported item
 is skipped as a whole, and after a runtime error the request continues; both are
 logged. Compatibility and
-performance still need regression data and matched benchmarks. Any blocking
-mode comes after an audit. That is how you earn the remaining marks.
+performance still need regression data and matched benchmarks. Refusing requests
+is for tests until it had an audit. That is how you earn the remaining marks.
 
 [Back to the README](../README.md)
 

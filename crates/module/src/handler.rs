@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Thijs Eilander
 // SPDX-License-Identifier: BSD-2-Clause
 
-//! Runs the rules on live requests. It only detects: whatever happens here, nginx goes on
+//! Runs the rules on live requests. A decision ends the request with its status,
+//! before a content handler or a backend sees it. A failure here never does: nginx goes on
 //! with the request.
 //!
 //! The handler is in the preaccess phase. In the access phase, `satisfy any` lets another
@@ -20,22 +21,25 @@ use std::sync::Arc;
 use nginx_sys::{
     NGX_DECLINED, NGX_DONE, NGX_HTTP_SPECIAL_RESPONSE, NGX_LOG_ERR, NGX_LOG_WARN,
     ngx_http_core_run_phases, ngx_http_finalize_request, ngx_http_read_client_request_body,
-    ngx_http_request_t, ngx_int_t, ngx_log_t, ngx_pool_cleanup_add, ngx_pool_t, ngx_table_elt_t,
-    ngx_uint_t,
+    ngx_http_request_t, ngx_int_t, ngx_list_push, ngx_log_t, ngx_pnalloc, ngx_pool_cleanup_add,
+    ngx_pool_t, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 use ngx::http::{HttpModule, HttpModuleLocationConf, HttpModuleMainConf};
-use ngx::ngx_log_error;
+use ngx::{ngx_log_error, ngx_string};
 use waf_engine::request::Head;
-use waf_engine::transaction::{Engine, Event, Transaction};
+use waf_engine::transaction::{Decision, Engine, Event, Transaction};
 
+use crate::answer::Answer;
 use crate::body::{self, Body};
 use crate::conf::{Location, Switch};
-use crate::event::{Line, is_body_error};
+use crate::event::{Line, Refusal, is_body_error};
 use crate::fail::forced;
 use crate::limit;
 use crate::request::{waf_body_complete, waf_body_for_put, waf_chunked, waf_variable};
 use crate::request_line::RequestLine;
 use crate::{Module, contained, in_pool};
+
+const NOT_REFUSED: &str = "no memory to refuse it";
 
 /// The handler of the phase.
 ///
@@ -47,9 +51,12 @@ pub unsafe extern "C" fn preaccess(r: *mut ngx_http_request_t) -> ngx_int_t {
     // reading the body adds one, which the finalize call here takes off again. After that
     // call the request can be gone, and nothing touches it.
     unsafe {
-        let wants_body = contained(|| start(r));
-        if !log_failure(r, wants_body) {
-            return NGX_DECLINED as ngx_int_t;
+        let next = contained(|| start(r));
+        match log_failure(r, next) {
+            None | Some(Next::Phases) => return NGX_DECLINED as ngx_int_t,
+            // nginx makes the answer, with the page of `error_page` if there is one.
+            Some(Next::Refuse(status)) => return status,
+            Some(Next::Body) => {}
         }
         waf_body_for_put(r);
         let status = ngx_http_read_client_request_body(r, Some(body_ready));
@@ -62,34 +69,49 @@ pub unsafe extern "C" fn preaccess(r: *mut ngx_http_request_t) -> ngx_int_t {
     NGX_DONE as ngx_int_t
 }
 
-/// nginx has the whole body. It never calls this when the client leaves or sends an error.
+/// Completes the inspection and resumes nginx if preaccess is still waiting for the body.
 ///
 /// # Safety
 ///
 /// For nginx, which passes the live request of [`preaccess`].
 unsafe extern "C" fn body_ready(r: *mut ngx_http_request_t) {
-    // SAFETY: the request is live. The phases go on where they were, so with `preaccess`,
-    // which has nothing to do the second time. They can end the request: nothing touches it
-    // after them.
+    // SAFETY: the request is live. Preaccess releases its reference even when this callback
+    // runs inline. Here nginx either finalizes the response or resumes the phases at
+    // preaccess, which has nothing to do a second time. Neither path uses the request again.
     unsafe {
-        let done = contained(|| finish(r).map(|()| false));
-        log_failure(r, done);
+        // nginx clears the module context on a redirect. The body callback can still be
+        // pending, but the destination now owns the request's continuation.
+        let waiting = *(*r).ctx.add(Module::module().ctx_index);
+        // A populated slot wraps start's inspection in the live request pool. Taking it
+        // releases the inspection after phase 2, before nginx continues the request.
+        let Some(inspection) = waiting
+            .cast::<Option<Inspection>>()
+            .as_mut()
+            .and_then(Option::take)
+        else {
+            return;
+        };
+        let done = contained(|| finish(r, inspection));
+        if let Some(Some(status)) = log_failure(r, done) {
+            ngx_http_finalize_request(r, status);
+            return;
+        }
         (*r).write_event_handler = Some(ngx_http_core_run_phases);
         ngx_http_core_run_phases(r);
     }
 }
 
-/// The result, or `false` after a line in the log about why there is none.
+/// The result, or `None` after a line in the log about why there is none.
 ///
 /// # Safety
 ///
 /// The request is live.
-unsafe fn log_failure(
+unsafe fn log_failure<T>(
     r: *const ngx_http_request_t,
-    result: Option<Result<bool, &'static str>>,
-) -> bool {
+    result: Option<Result<T, &'static str>>,
+) -> Option<T> {
     let reason = match result {
-        Some(Ok(result)) => return result,
+        Some(Ok(result)) => return Some(result),
         Some(Err(reason)) => reason,
         None => "internal error, see the message on stderr",
     };
@@ -102,7 +124,17 @@ unsafe fn log_failure(
             format_args!("not inspected: {reason}"),
         )
     };
-    false
+    None
+}
+
+/// What nginx has to do after phase 1.
+enum Next {
+    /// Go on with the request.
+    Phases,
+    /// Read the body, for phase 2.
+    Body,
+    /// End the request with this status.
+    Refuse(ngx_int_t),
 }
 
 /// A request between phase 1 and phase 2.
@@ -113,30 +145,35 @@ struct Inspection {
     logged: usize,
 }
 
-/// Runs phase 1 on the request, if the location says so and it was not done before, and
-/// phase 2 when there is no body to wait for. The result is whether there is one; then the
-/// inspection waits in the context of the module. The error is why it could not.
+/// Runs phase 1 on the request, if the location says so and it was not done before with the
+/// same rules, and phase 2 when there is no body to wait for. When there is one, the inspection
+/// waits in the context of the module. The error is why it could not; the request goes on then.
 ///
 /// # Safety
 ///
 /// The request is live.
-unsafe fn start(r: *mut ngx_http_request_t) -> Result<bool, &'static str> {
+unsafe fn start(r: *mut ngx_http_request_t) -> Result<Next, &'static str> {
     // SAFETY: the request is live.
     let request = unsafe { &*r };
     // A subrequest is made by nginx, out of a request that was here already.
     if !ptr::eq(r, request.main) {
-        return Ok(false);
+        return Ok(Next::Phases);
     }
     let Some(Location {
         switch: Some(Switch { on: true, .. }),
         rules: Some(engine),
     }) = Module::location_conf(request)
     else {
-        return Ok(false);
+        return Ok(Next::Phases);
     };
     // SAFETY: the pool of a live request.
-    if !unsafe { first_time(request.pool, forced(request, b"fail-mark")) }? {
-        return Ok(false);
+    unsafe {
+        // The error page of a refused request is not refused again, whatever its location says.
+        let rules = Arc::as_ptr(engine).cast();
+        if marked(request.pool, &[refused(), rules]) {
+            return Ok(Next::Phases);
+        }
+        mark(request.pool, rules, forced(request, b"fail-mark"))?;
     }
     let id = Module::main_conf(request).ok_or("no configuration of the http block")?;
     // SAFETY: the request is live and the index comes from nginx. The text is in the pool of
@@ -161,14 +198,21 @@ unsafe fn start(r: *mut ngx_http_request_t) -> Result<bool, &'static str> {
     };
     #[cfg(feature = "test-panic")]
     assert!(!line.target.starts_with(b"/panic"), "a panic for the test");
-    inspection.transaction.request_headers();
+    if let Some(decision) = inspection.transaction.request_headers().cloned() {
+        inspection.log(request, true);
+        // SAFETY: the request is live, and the reference to it is not used after this.
+        return unsafe { refuse(r, &decision) }.map(Next::Refuse);
+    }
 
     // When nginx has thrown the body away, a read is done at once, with nothing.
     // SAFETY: the request is live.
     if request.headers_in.content_length_n <= 0 && unsafe { waf_chunked(r) } == 0 {
         // Rules on the arguments of the query are in phase 2 as well.
-        inspection.phase_2(request, &Ok(Body::default()));
-        return Ok(false);
+        if let Some(decision) = inspection.phase_2(request, &Ok(Body::default())) {
+            // SAFETY: the request is live, and the reference to it is not used after this.
+            return unsafe { refuse(r, &decision) }.map(Next::Refuse);
+        }
+        return Ok(Next::Phases);
     }
     // Now, because the rest of the body may never come.
     inspection.log(request, true);
@@ -184,56 +228,151 @@ unsafe fn start(r: *mut ngx_http_request_t) -> Result<bool, &'static str> {
         }
         *request.ctx.add(Module::module().ctx_index) = waiting;
     }
-    Ok(true)
+    Ok(Next::Body)
+}
+
+/// Prepares the answer to a request that a rule refuses, and logs it. The result is the
+/// status for nginx. After an error the request is not refused.
+///
+/// # Safety
+///
+/// The request is live, and nothing has a reference to it.
+unsafe fn refuse(
+    r: *mut ngx_http_request_t,
+    decision: &Decision,
+) -> Result<ngx_int_t, &'static str> {
+    let answer = Answer::new(decision);
+    // SAFETY: the request is live, says the caller. A header is nginx's as long as that.
+    unsafe {
+        let location = match answer.address {
+            Some(address) => Some(new_location(r, address)?),
+            None => None,
+        };
+        mark((*r).pool, refused(), forced(&*r, b"fail-refuse")).map_err(|_| NOT_REFUSED)?;
+        // Nothing can fail from here on.
+        if let Some(location) = location {
+            let out = &mut (*r).headers_out;
+            // An error page can come here with one.
+            if let Some(old) = out.location.as_mut() {
+                old.hash = 0;
+            }
+            (*location).hash = 1;
+            out.location = location;
+        }
+    }
+    // SAFETY: the request is live, and nothing writes to it while this is used.
+    let request = unsafe { &*r };
+    let line = Refusal {
+        status: answer.status,
+        rule: decision.id,
+        not_sent: answer.not_sent,
+        uri: RequestLine::new(request.request_line.as_bytes()).target,
+    };
+    // SAFETY: the log of a live request.
+    unsafe { write(log_of(request), NGX_LOG_ERR, false, format_args!("{line}")) };
+    Ok(answer.status as ngx_int_t)
+}
+
+/// A `Location` header in the list of the answer. nginx does not send it as long as its hash
+/// is 0. It sends the bytes as they are, but puts its scheme and host before a path, see
+/// `absolute_redirect`.
+///
+/// # Safety
+///
+/// The request is live, and nothing has a reference to it. The address has no control
+/// characters.
+unsafe fn new_location(
+    r: *mut ngx_http_request_t,
+    address: &[u8],
+) -> Result<*mut ngx_table_elt_t, &'static str> {
+    // SAFETY: the request is live, with its pool and its list of headers. nginx returns null
+    // or memory of the asked size, and null or a new header at the end of the list.
+    unsafe {
+        let data = if forced(&*r, b"fail-location") {
+            ptr::null_mut()
+        } else {
+            ngx_pnalloc((*r).pool, address.len()).cast::<u8>()
+        };
+        if data.is_null() {
+            return Err(NOT_REFUSED);
+        }
+        ptr::copy_nonoverlapping(address.as_ptr(), data, address.len());
+        let header = ngx_list_push(&mut (*r).headers_out.headers).cast::<ngx_table_elt_t>();
+        if header.is_null() {
+            return Err(NOT_REFUSED);
+        }
+        header.write(ngx_table_elt_t {
+            hash: 0,
+            key: ngx_string!("Location"),
+            value: ngx_str_t {
+                len: address.len(),
+                data,
+            },
+            lowcase_key: ptr::null_mut(),
+            next: ptr::null_mut(),
+        });
+        Ok(header)
+    }
 }
 
 /// Runs phase 2 on the request that waited for its body.
 ///
 /// # Safety
 ///
-/// The request is live, and [`start`] gave `true` for it.
-unsafe fn finish(r: *const ngx_http_request_t) -> Result<(), &'static str> {
+/// The request is live, and `inspection` is its pending inspection from [`start`].
+unsafe fn finish(
+    r: *mut ngx_http_request_t,
+    mut inspection: Inspection,
+) -> Result<Option<ngx_int_t>, &'static str> {
     // SAFETY: the request is live.
     let request = unsafe { &*r };
-    // SAFETY: `start` has put it there, and nothing else has a reference to it. nginx clears
-    // the contexts for another location only, and the phases stood still since then.
-    let waiting = unsafe {
-        let waiting = *request.ctx.add(Module::module().ctx_index);
-        waiting.cast::<Option<Inspection>>().as_mut()
-    };
-    // Taken out, to free it now and not when a slow backend is done.
-    let mut inspection = waiting.and_then(Option::take).ok_or("its state is gone")?;
     #[cfg(feature = "test-panic")]
     {
         let target = RequestLine::new(request.request_line.as_bytes()).target;
         assert!(!target.starts_with(b"/body-panic"), "a panic for the test");
     }
-    // SAFETY: the request is live, and nginx does not run until this function is done.
-    let body = unsafe { body::read(request) };
-    if let Err(reason) = &body {
-        let text = format_args!("the body is not inspected: {reason}");
-        // SAFETY: the log of a live request.
-        unsafe { write(log_of(request), NGX_LOG_ERR, true, text) };
-    }
-    inspection.phase_2(request, &body);
-    Ok(())
+    let decision = {
+        // SAFETY: the request is live, and nginx does not run until this function is done.
+        let body = unsafe { body::read(request) };
+        if let Err(reason) = &body {
+            let text = format_args!("the body is not inspected: {reason}");
+            // SAFETY: the log of a live request.
+            unsafe { write(log_of(request), NGX_LOG_ERR, true, text) };
+        }
+        inspection.phase_2(request, &body)
+    };
+    // SAFETY: the request is live. The body and the reference to the request are no longer used.
+    decision
+        .as_ref()
+        .map(|decision| unsafe { refuse(r, decision) })
+        .transpose()
 }
 
 impl Inspection {
-    /// Runs phase 2, without a body when that could not be read, and logs the events.
-    fn phase_2(&mut self, request: &ngx_http_request_t, body: &Result<Body<'_>, &'static str>) {
+    /// Runs phase 2 and logs the events. An internal read failure reaches the rules as
+    /// incomplete input, but can never refuse the request.
+    fn phase_2(
+        &mut self,
+        request: &ngx_http_request_t,
+        body: &Result<Body<'_>, &'static str>,
+    ) -> Option<Decision> {
         let (bytes, cut): (&[u8], bool) = match body {
             Ok(body) => (&body.bytes, body.cut),
             Err(_) => (&[], false),
         };
-        if cut {
+        if cut || body.is_err() {
             self.transaction.body_cut();
         }
-        self.transaction.request_body(bytes);
         // SAFETY: the request is live.
         let read = unsafe { waf_body_complete(request) } != 0;
-        let whole = body.is_ok() && !cut && (read || !has_body(request));
-        self.log(request, whole);
+        let can_refuse = body.is_ok() && (read || !has_body(request));
+        let decision = self
+            .transaction
+            .request_body(bytes)
+            .filter(|_| can_refuse)
+            .cloned();
+        self.log(request, can_refuse && !cut);
+        decision
     }
 
     /// Logs the events that are not in the log yet. `whole` is whether the engine has the
@@ -259,35 +398,44 @@ impl Inspection {
     }
 }
 
-/// Whether this is the first call for the request; the next one gets `false`. An internal
-/// redirect clears the context that a module has in the request, so the mark is an entry
-/// without a handler in the cleanup list of its pool, which stays.
+/// The mark of a refused request. Its address is what counts: nothing else in nginx can have
+/// it.
+fn refused() -> *const c_void {
+    static MARK: u8 = 0;
+    ptr::addr_of!(MARK).cast()
+}
+
+/// Whether the request has one of these marks. An internal redirect clears the context that a
+/// module has in the request, so a mark is an entry without a handler in the cleanup list of
+/// its pool, which stays. The mark of rules is their address: they live as long as the
+/// configuration, and that as long as its requests.
 ///
 /// # Safety
 ///
 /// `pool` is live.
-unsafe fn first_time(pool: *mut ngx_pool_t, fail: bool) -> Result<bool, &'static str> {
-    /// Only its address counts: nothing else in nginx can have it.
-    static MARK: u8 = 0;
-    let mark: *mut c_void = ptr::addr_of!(MARK).cast_mut().cast();
-
+unsafe fn marked(pool: *const ngx_pool_t, marks: &[*const c_void]) -> bool {
     // SAFETY: the pool is live, says the caller, and so is every entry of its list.
-    unsafe {
-        let mut next = (*pool).cleanup;
-        while let Some(cleanup) = next.as_ref() {
-            if cleanup.data == mark {
-                return Ok(false);
-            }
-            next = cleanup.next;
-        }
-        let cleanup = if fail {
-            None
-        } else {
-            ngx_pool_cleanup_add(pool, 0).as_mut()
-        };
-        cleanup.ok_or("no memory")?.data = mark;
-    }
-    Ok(true)
+    let entries =
+        unsafe { iter::successors((*pool).cleanup.as_ref(), |entry| entry.next.as_ref()) };
+    entries
+        .map(|entry| entry.data.cast_const())
+        .any(|data| marks.contains(&data))
+}
+
+/// Gives the request a mark.
+///
+/// # Safety
+///
+/// `pool` is live.
+unsafe fn mark(pool: *mut ngx_pool_t, mark: *const c_void, fail: bool) -> Result<(), &'static str> {
+    let cleanup = if fail {
+        None
+    } else {
+        // SAFETY: the pool is live. nginx returns null or a new entry of its list.
+        unsafe { ngx_pool_cleanup_add(pool, 0).as_mut() }
+    };
+    cleanup.ok_or("no memory")?.data = mark.cast_mut();
+    Ok(())
 }
 
 /// All headers in the order in which they came, each one of a repeated header too.

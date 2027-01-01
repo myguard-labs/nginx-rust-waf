@@ -22,12 +22,12 @@
 # The fuzz stages need the pinned nightly. fuzz runs each target for FUZZ_SECONDS (60);
 # FUZZ_TIMEOUT (10) is the limit in seconds for one input. A target's output stays in
 # .build/fuzz-logs/, because it has the failing input; FUZZ_SHOW_OUTPUT=1 prints it.
-# analyze runs the static analyser of gcc over the C of the module.
+# analyze runs the static analyser of gcc over the C of the module and checks body states.
 # nginx-werror, analyze, clippy, build, load, module-test, module-leak-test, module-client-test and
 # live-test need the nginx stage first; symbols, load, module-test, module-leak-test,
 # module-client-test and live-test the build.
 # live-test and module-client-test need python3 and a curl with HTTP/2, module-client-test also
-# eu-stack. REFUSE=1 is reserved for future refusal coverage. module-leak-test and
+# eu-stack. The client test includes refusal coverage. module-leak-test and
 # module-client-test fetch nginx-module-testkit.
 # lint is lint-shellcheck, -yamllint, -actionlint, -zizmor, -workflows, -gitleaks and
 # -codespell, which can be named too. clippy-engine needs no nginx.
@@ -336,33 +336,39 @@ stage_nginx_werror() {
     )
 }
 
-# analyze_c <file>: gcc -fanalyzer with the include paths of our nginx.
+# analyze_c <file> <includes>: gcc -fanalyzer with the include paths of our nginx.
 analyze_c() {
-    local includes
-    # shellcheck disable=SC2016  # ALL_INCS is a variable of make
-    includes="$(make -s -C "$NGINX_DIR" -f objs/Makefile --eval 'waf-includes: ; @echo $(ALL_INCS)' \
-        waf-includes)" || return 2
     # The file is compiled, because -fsyntax-only does not run the analyser. The paths of
     # nginx are relative to its directory.
     # shellcheck disable=SC2086  # one word per option
     (cd "$NGINX_DIR" &&
-        gcc -fanalyzer -Werror -Wall -Wextra -Wno-unused-parameter $includes -c -o /dev/null "$1")
+        gcc -fanalyzer -Werror -Wall -Wextra -Wno-unused-parameter $2 -c -o /dev/null "$1")
 }
 
-# The static analyser over the C of the module, and a copy with planted faults.
+# Check the body completion predicate and run the analyser over the C of the module.
 stage_analyze() {
-    analyze_c "$ROOT/crates/module/src/request.c"
+    local includes request_c="$ROOT/crates/module/src/request.c"
+    # shellcheck disable=SC2016  # ALL_INCS is a variable of make
+    includes="$(make -s -C "$NGINX_DIR" -f objs/Makefile --eval 'waf-includes: ; @echo $(ALL_INCS)' \
+        waf-includes)" || return 2
+    analyze_c "$request_c" "$includes"
     (
         tree="$(mktemp -d)"
         trap 'rm -rf "${tree:?}"' EXIT
-        cp "$ROOT/crates/module/src/request.c" "$tree/request.c"
+        # Link just the tested wrapper, without the other wrappers' nginx symbols.
+        # shellcheck disable=SC2086  # one word per option
+        (cd "$NGINX_DIR" && gcc -Werror -Wall -Wextra -Wno-unused-parameter $includes \
+            -ffunction-sections -Wl,--gc-sections "$ROOT/ci/request-body-test.c" \
+            "$request_c" -o "$tree/request-body-test")
+        "$tree/request-body-test"
+        cp "$request_c" "$tree/request.c"
         cat >>"$tree/request.c" <<'PLANTED'
 ngx_uint_t waf_planted_null(void);
 void waf_planted_leak(void);
 ngx_uint_t waf_planted_null(void) { const ngx_uint_t *p = NULL; return *p; }
 void waf_planted_leak(void) { char *p = malloc(8); if (p != NULL) { p[0] = 1; } }
 PLANTED
-        if analyze_c "$tree/request.c" >"$tree/analyze.log" 2>&1; then
+        if analyze_c "$tree/request.c" "$includes" >"$tree/analyze.log" 2>&1; then
             echo "error: the analyser passed planted faults" >&2
             exit 1
         fi
@@ -438,9 +444,10 @@ stage_module_leak_test() {
     ./ci/module-leak-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO" "$WAF_CRS_DIR"
 }
 
-# Slow, aborted and cancelled requests, and a soak under a hang guard.
+# Client lifecycles, including body callbacks after error-page redirects.
 stage_module_client_test() {
-    ./ci/module-client-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
+    REFUSE=1 ./ci/module-client-test.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
+    ./ci/callback/check.sh "$NGINX_DIR/objs/nginx" "$MODULE_SO"
 }
 
 # nginx and the module with AddressSanitizer, built by the script itself.

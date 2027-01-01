@@ -60,10 +60,10 @@ fn compile(path: &str, mut warn: impl FnMut(&str)) -> Result<Program, String> {
             "{}: SecRuleEngine Off: no rule of this file runs",
             shown(path, MAX_SHOWN)
         ));
-    } else if rules.detection_only() {
-        // The module drops the decision of the engine, so it must not end the inspection.
+    } else if rules.mode != Mode::On && rules.detection_only() {
+        // Only the administrator turns blocking on, not a rule in a set from somewhere else.
         warn(&format!(
-            "{}: SecRuleEngine On and ctl:ruleEngine=On only detect for now: no request is refused",
+            "{}: ctl:ruleEngine=On only detects without SecRuleEngine On: no request is refused",
             shown(path, MAX_SHOWN)
         ));
     }

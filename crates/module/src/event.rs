@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Thijs Eilander
 // SPDX-License-Identifier: BSD-2-Clause
 
-//! What the engine reports about a request, as one line of nginx's error log.
+//! What the engine reports and decides about a request, as lines of nginx's error log.
 
 use std::ascii;
 use std::fmt::{self, Display, Formatter};
@@ -46,11 +46,38 @@ impl Display for Line<'_> {
                 }
             }
         }
-        let uri = Escaped {
-            text: self.uri,
-            max: MAX_URI,
-        };
-        write!(f, " [uri \"{uri}\"]")
+        write_uri(f, self.uri)
+    }
+}
+
+fn write_uri(f: &mut Formatter<'_>, text: &[u8]) -> fmt::Result {
+    let max = MAX_URI;
+    write!(f, " [uri \"{}\"]", Escaped { text, max })
+}
+
+/// The line for a request that a rule refuses. Not "id": the rule has its own line, unless
+/// it has "nolog".
+pub struct Refusal<'a> {
+    /// The status handed to nginx. A value of 444 closes the connection without a response.
+    pub status: u16,
+    pub rule: u64,
+    /// Why a redirect was not sent.
+    pub not_sent: Option<&'static str>,
+    /// As in [`Line`].
+    pub uri: &'a [u8],
+}
+
+impl Display for Refusal<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "refused with status {} [rule \"{}\"]",
+            self.status, self.rule
+        )?;
+        if let Some(reason) = self.not_sent {
+            write!(f, " [redirect not sent \"{reason}\"]")?;
+        }
+        write_uri(f, self.uri)
     }
 }
 

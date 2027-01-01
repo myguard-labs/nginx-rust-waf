@@ -8,6 +8,7 @@
 //! is live for the call. What they make belongs to the pool of the configuration cycle, and
 //! goes with it: after a reload, and when the configuration has an error further on.
 
+mod answer;
 mod body;
 mod conf;
 mod disk;

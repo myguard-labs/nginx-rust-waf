@@ -174,21 +174,21 @@ fn a_file_is_loaded_once_and_reports_once() {
 #[test]
 fn the_rule_engine_mode_is_said_once_at_load() {
     let dir = directory("mode");
-    let on = "only detect for now: no request is refused";
+    let ctl = "ctl:ruleEngine=On only detects without SecRuleEngine On: no request is refused";
     let off = "SecRuleEngine Off: no rule of this file runs";
     for (name, text, expected) in [
         ("unset", "", None),
         ("detect", "SecRuleEngine DetectionOnly\n", None),
-        ("on", "SecRuleEngine On\n", Some(on)),
+        ("on", "SecRuleEngine On\n", None),
         (
             "both",
             "SecRuleEngine On\nSecAction \"id:1,phase:1,pass,ctl:ruleEngine=On\"\n",
-            Some(on),
+            None,
         ),
         (
             "ctl",
             "SecAction \"id:1,phase:1,pass,ctl:ruleEngine=On\"\n",
-            Some(on),
+            Some(ctl),
         ),
         ("off", "SecRuleEngine On\nSecRuleEngine Off\n", Some(off)),
     ] {

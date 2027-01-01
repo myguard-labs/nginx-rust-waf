@@ -12,6 +12,9 @@ live-client.py h2-short <socket> <path> <declared length> <body>
     answer or to reset the stream, and prints nothing.
 """
 
+import os
+import re
+import signal
 import socket
 import struct
 import sys
@@ -57,6 +60,100 @@ def raw(path, args):
     words = head.split(b" ", 2)
     status = words[1].decode("latin-1") if len(words) > 1 else "000"
     sys.stdout.buffer.write(body + b"\n" + status.encode("latin-1"))
+
+
+def pipeline(path):
+    sock = connect(path)
+    sock.sendall(
+        b"GET /proxy?q=fixture-deny HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        b"GET /proxy?q=hello HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    )
+    answer = b""
+    while chunk := sock.recv(65536):
+        answer += chunk
+        if len(answer) > 65536:
+            sys.exit("pipeline response exceeded limit")
+    sock.close()
+    offset = 0
+    for status in (b"403", b"200"):
+        end = answer.find(b"\r\n\r\n", offset)
+        if end < 0:
+            sys.exit("incomplete pipeline headers")
+        lines = answer[offset:end].split(b"\r\n")
+        if not re.fullmatch(rb"HTTP/1\.1 " + status + rb" [^\r\n]+", lines[0]):
+            sys.exit("unexpected pipeline status")
+        lengths = []
+        for line in lines[1:]:
+            name, sep, value = line.partition(b":")
+            if not sep:
+                sys.exit("invalid pipeline header")
+            if name.lower() == b"content-length":
+                lengths.append(value.strip())
+            if name.lower() == b"transfer-encoding":
+                sys.exit("unexpected pipeline transfer encoding")
+        if len(lengths) != 1 or not re.fullmatch(rb"[0-9]{1,5}", lengths[0]):
+            sys.exit("invalid pipeline content length")
+        start = end + 4
+        offset = start + int(lengths[0])
+        if offset > len(answer):
+            sys.exit("incomplete pipeline body")
+        if status == b"200" and answer[start:offset] != b"backend\n":
+            sys.exit("unexpected pipeline backend body")
+    if offset != len(answer):
+        sys.exit("extra pipeline response bytes")
+    print("ok")
+
+
+
+def reload_in_flight(path, master):
+    master = int(master)
+    children = f"/proc/{master}/task/{master}/children"
+    with open(children, encoding="ascii") as source:
+        old = set(source.read().split())
+    if not old:
+        sys.exit("no worker before reload")
+    def worker_fds():
+        return sum(len(os.listdir(f"/proc/{pid}/fd")) for pid in old)
+
+    baseline = worker_fds()
+    sockets = []
+    try:
+        for _ in range(8):
+            sock = connect(path)
+            sockets.append(sock)
+            sock.sendall(
+                b"POST /proxy HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                b"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 17\r\n\r\n"
+            )
+        deadline = time.monotonic() + TIMEOUT
+        while worker_fds() < baseline + len(sockets):
+            if time.monotonic() >= deadline:
+                sys.exit("worker did not accept the in-flight requests")
+            time.sleep(0.05)
+        os.kill(master, signal.SIGHUP)
+        deadline = time.monotonic() + TIMEOUT
+        while time.monotonic() < deadline:
+            with open(children, encoding="ascii") as source:
+                current = set(source.read().split())
+            if current - old:
+                break
+            time.sleep(0.05)
+        else:
+            sys.exit("reload did not start a new worker")
+        for sock in sockets:
+            sock.sendall(b"fixture=body-deny")
+        for sock in sockets:
+            response = b""
+            while chunk := sock.recv(65536):
+                response += chunk
+                if len(response) > 65536:
+                    sys.exit("reload response exceeded limit")
+            if not response.startswith(b"HTTP/1.1 403 "):
+                sys.exit("in-flight request was not refused after reload")
+    finally:
+        for sock in sockets:
+            sock.close()
+    print("ok")
 
 
 def frame(kind, flags, stream, payload):
@@ -109,6 +206,10 @@ if __name__ == "__main__":
     command, socket_path, *rest = sys.argv[1:]
     if command == "raw":
         raw(socket_path, rest)
+    elif command == "pipeline":
+        pipeline(socket_path)
+    elif command == "reload":
+        reload_in_flight(socket_path, *rest)
     elif command == "h2-short":
         h2_short(socket_path, *rest)
     else:
