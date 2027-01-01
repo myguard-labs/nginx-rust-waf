@@ -230,6 +230,99 @@ fn refused(content_type: &str, body: &str, why: &str, flags: &[Flag]) {
 }
 
 #[test]
+fn incomplete_disposition_parameters_are_refused() {
+    for (suffix, why) in [
+        ("; filename", "parameter has no value."),
+        ("; filename other", "expected '=' after parameter name."),
+        ("; filename=", "parameter value is empty."),
+    ] {
+        let body = part(&format!("{CD}{suffix}"), "notes") + END;
+        let message = format!("Invalid Content-Disposition header: {why}");
+        refused(CT, &body, &message, &[MultipartStrict, InvalidPart]);
+    }
+}
+
+#[test]
+fn a_part_header_needs_a_name() {
+    let body = part(&format!("{CD}\r\n: value"), "notes") + END;
+    refused(
+        CT,
+        &body,
+        "Invalid part header (header name missing).",
+        &[MultipartStrict, InvalidPart],
+    );
+}
+
+#[test]
+fn extended_file_names_can_use_ascii_and_latin1() {
+    for (charset, extended, expected) in [
+        ("US-ASCII", "report.txt", &b"report.txt"[..]),
+        ("ISO-8859-1", "caf%E9.txt", &b"caf\xe9.txt"[..]),
+    ] {
+        let header = format!("{CD}; filename=notes.txt; filename*={charset}''{extended}");
+        let body = part(&header, "notes") + END;
+        let (seen, result) = run(CT, &body, &open());
+        assert_eq!(result, Ok(()), "{charset}");
+        assert_eq!(seen.files.len(), 1, "{charset}");
+        assert_eq!(seen.files[0].filename.0, b"notes.txt", "{charset}");
+        assert_eq!(seen.files[0].content, b"notes", "{charset}");
+        assert_eq!(
+            seen.files[0].star.as_ref().map(|s| s.0.as_slice()),
+            Some(expected),
+            "{charset}"
+        );
+        assert_eq!(seen.flags, [Flag::FilenameMismatch], "{charset}");
+    }
+}
+
+#[test]
+fn an_extended_file_name_decodes_ordinary_utf8_text() {
+    let header = format!("{CD}; filename=\"notes.txt\"; filename*=UTF-8'en'caf%C3%A9.txt");
+    let body = part(&header, "notes") + END;
+    let (seen, result) = run(CT, &body, &open());
+    assert_eq!(result, Ok(()));
+    assert_eq!(seen.files.len(), 1);
+    assert_eq!(seen.files[0].filename.0, b"notes.txt");
+    assert_eq!(
+        seen.files[0].star.as_ref().map(|s| s.0.as_slice()),
+        Some("café.txt".as_bytes())
+    );
+    assert_eq!(seen.flags, [Flag::FilenameMismatch]);
+    assert_eq!(seen.files[0].content, b"notes");
+}
+
+#[test]
+fn incomplete_quoted_file_names_report_the_cause() {
+    for (suffix, why) in [
+        ("; filename=\"", "end of header after opening quote."),
+        ("; filename=\"notes\\", "backslash at end of quoted value."),
+    ] {
+        let body = part(&format!("{CD}{suffix}"), "notes") + END;
+        let message = format!("Invalid Content-Disposition header: {why}");
+        refused(
+            CT,
+            &body,
+            &message,
+            &[MultipartStrict, InvalidQuoting, InvalidPart],
+        );
+    }
+}
+
+#[test]
+fn whitespace_in_a_file_name_parameter_is_reported() {
+    let body = part(&format!("{CD}; filename =\"notes.txt\""), "notes") + END;
+    let (seen, result) = run(CT, &body, &open());
+    assert_eq!(
+        result,
+        Err(Error::Multipart(
+            "Invalid Content-Disposition header (filename)."
+        ))
+    );
+    assert_eq!(seen.flags, [MultipartStrict, InvalidPart]);
+    assert!(seen.files.is_empty());
+}
+
+#[test]
 fn the_parts_of_a_body_are_limited() {
     let body = part(CD, "v").repeat(MAX_PARTS) + END;
     let (seen, result) = run(CT, &body, &open());

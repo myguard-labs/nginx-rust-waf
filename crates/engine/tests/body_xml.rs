@@ -119,6 +119,32 @@ fn declared(encoding: &str, rest: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn declarations_and_names_follow_xml_syntax() {
+    for body in [
+        "<?xml version='1.0' standalone='maybe'?><a/>",
+        "<?xml version='1.0' standalone=yes?><a/>",
+        "<!DOCTYPE a PUBLIC 'invalid[identifier' 'notes.dtd'><a/>",
+        "<a>&#xZZ;</a>",
+    ] {
+        malformed(body);
+    }
+    for name in ["λ", "日", "字", "한", "\u{10000}"] {
+        assert_eq!(good(format!("<{name}>notes</{name}>")), "notes", "{name}");
+    }
+    assert_eq!(good("<a\u{301}>notes</a\u{301}>"), "notes");
+}
+
+#[test]
+fn decoded_text_reports_an_invalid_character_after_ordinary_text() {
+    let seen = malformed(declared("latin1", b"<a>caf\xe9\x01</a>"));
+    assert_eq!(seen.text, Some(built("café")));
+    assert_eq!(
+        good(declared("CP1258", b"<a>ordinary text</a>")),
+        "ordinary text"
+    );
+}
+
+#[test]
 fn values_are_borrowed_where_they_are_not_built() {
     let seen = read(r#"<a x="v"><b>hello</b></a>"#);
     assert_eq!(seen.text, Some(borrowed("hello")));
