@@ -15,16 +15,136 @@ use crate::operators::Captures;
 use crate::program::{Final, Matcher, Program};
 use crate::request::{self, Request, ValueId, View};
 use crate::seclang::{
-    Allow, Assign, Ctl, Disruptive, Id, IndexList, Key, Link, Mode, Number, Part, RuleSet,
-    Selector, Str, Target, Text, TxName, Var,
+    Allow, Ctl, Disruptive, Id, IndexList, Key, Link, Mode, Part, RuleSet, Selector, Str, Target,
+    Text, Var,
 };
-use crate::tx::Tx;
+use crate::tx::{self, INLINE_PARTS, MeteredVariables, Resolved, Tx};
 
 /// Values up to this length are not counted for [`Limits::work`]. It is also what a value
 /// costs that is one of many in a copy, however short it is.
 const FREE: usize = 64;
 /// What it costs to look at a name to find the value of a macro.
 const LOOK: usize = 8;
+
+#[derive(Debug)]
+struct Work {
+    left: Cell<usize>,
+    /// Something was left out since there was too little work.
+    over: Cell<bool>,
+}
+
+impl Work {
+    /// Takes the work on this many bytes from what is left. False when that was too little.
+    fn charge(&self, bytes: usize) -> bool {
+        if bytes <= FREE {
+            return true;
+        }
+        let left = self.left.get().checked_sub(bytes);
+        match left {
+            Some(left) => self.left.set(left),
+            None => self.over.set(true),
+        }
+        left.is_some()
+    }
+}
+
+struct MacroVariables<'a> {
+    vars: Variables<'a>,
+    work: &'a Work,
+}
+
+impl<'a> MacroVariables<'a> {
+    fn new(
+        view: View<'a>,
+        body: &'a Body<'a>,
+        choice: Choice,
+        matched: &'a Matched,
+        work: &'a Work,
+    ) -> Self {
+        Self {
+            vars: Variables {
+                view,
+                body,
+                choice,
+                matched,
+            },
+            work,
+        }
+    }
+
+    fn find(&self, var: Var, key: Option<&[u8]>, most: usize) -> (Option<&[u8]>, usize) {
+        #[cfg(test)]
+        tests::MACRO_WALKS.with(|walks| walks.set(walks.get() + 1));
+        self.vars.find(var, key, most)
+    }
+}
+
+impl tx::Variables for MacroVariables<'_> {
+    fn first(&self, var: Var, key: Option<&[u8]>) -> Option<&[u8]> {
+        self.find(var, key, usize::MAX).0
+    }
+
+    fn kept(&self, place: std::ops::Range<usize>) -> &[u8] {
+        self.vars.kept(place)
+    }
+}
+
+impl MeteredVariables for MacroVariables<'_> {
+    fn resolve<'a>(
+        &'a self,
+        tx: &'a Tx,
+        rules: &'a RuleSet,
+        text: Id<Text>,
+        copies: bool,
+    ) -> Option<Resolved<'a>> {
+        let parts = rules.texts.get(text);
+        let left = self.work.left.get();
+        let most = left.max(FREE) / LOOK;
+        let mut values = [&[][..]; INLINE_PARTS];
+        let mut visits = [0; INLINE_PARTS];
+        let inline = parts.len() <= INLINE_PARTS;
+        let (mut length, mut looks) = (0, 0);
+        for (i, &part) in parts.iter().enumerate() {
+            let Part::Macro { var, key } = part else {
+                if inline {
+                    values[i] = tx.part(rules, part, self);
+                }
+                continue;
+            };
+            let previous = inline.then(|| parts[..i].iter().position(|&other| other == part));
+            let (value, seen) = match previous.flatten() {
+                // Both the snapshot and the search cap are the same within this text.
+                Some(at) => (values[at], visits[at]),
+                None if var == Var::Tx => (tx.part(rules, part, self), 0),
+                None => {
+                    let key = key.map(|key| rules.keys.get(key));
+                    let (value, seen) = self.find(var, key, most);
+                    (value.unwrap_or_default(), seen)
+                }
+            };
+            if inline {
+                values[i] = value;
+                visits[i] = seen;
+            }
+            if copies {
+                length += value.len();
+            }
+            looks += seen * LOOK;
+        }
+        let fits = self.work.charge(length + looks);
+        if !fits && looks > FREE {
+            self.work.left.set(left.saturating_sub(looks));
+        }
+        fits.then_some(if inline {
+            Resolved::Inline {
+                values,
+                len: parts.len(),
+            }
+        } else {
+            Resolved::Deferred(parts)
+        })
+    }
+}
 
 /// The answer that the disruptive actions build up. Only the status outlives a rule.
 #[derive(Clone, Copy, Debug)]
@@ -82,9 +202,7 @@ pub(super) struct State {
     /// One bit per rule. Empty as long as none is removed.
     removed_rules: Vec<u64>,
     removed_targets: Vec<(Id<IndexList>, Target)>,
-    work_left: Cell<usize>,
-    /// Something was left out since there was too little of it.
-    work_over: Cell<bool>,
+    work: Work,
     matched: Matched,
     captures: Captures,
     /// The values of a target that actions can change.
@@ -112,8 +230,10 @@ impl State {
             decision: None,
             removed_rules: Vec::new(),
             removed_targets: Vec::new(),
-            work_left: Cell::new(limits.work),
-            work_over: Cell::new(false),
+            work: Work {
+                left: Cell::new(limits.work),
+                over: Cell::new(false),
+            },
             matched: Matched::default(),
             captures: Captures::new(),
             copy: Pairs::default(),
@@ -172,22 +292,9 @@ impl State {
         if self.tx.limit_hit() {
             self.flag(Flag::TxLimit, link);
         }
-        if self.work_over.get() {
+        if self.work.over.get() {
             self.flag(Flag::WorkLimit, link);
         }
-    }
-
-    /// Takes the work on this many bytes from what is left. False when that was too little.
-    fn charge(&self, bytes: usize) -> bool {
-        if bytes <= FREE {
-            return true;
-        }
-        let left = self.work_left.get().checked_sub(bytes);
-        match left {
-            Some(left) => self.work_left.set(left),
-            None => self.work_over.set(true),
-        }
-        left.is_some()
     }
 }
 
@@ -391,16 +498,16 @@ impl<'r> Run<'r> {
             return;
         }
         let mut number = 0_usize;
-        let over = self.state.work_over.replace(false);
+        let over = self.state.work.over.replace(false);
         self.each(target, |_, _| {
             number += 1;
             true
         });
         // A count without the names or values that were too much work would be wrong.
-        if self.state.work_over.get() {
+        if self.state.work.over.get() {
             return;
         }
-        self.state.work_over.set(over);
+        self.state.work.over.set(over);
         let mut digits = [0; 20];
         let mut rest = &mut digits[..];
         // 20 digits hold every number.
@@ -489,10 +596,12 @@ impl<'r> Run<'r> {
             // Very many short ones have to count too.
             let look = name.len() + if first { 0 } else { FREE };
             first = false;
-            if !state.charge(look) {
+            if !state.work.charge(look) {
                 return false;
             }
-            if self.selects(selector, Item::text(var, name, value)) && state.charge(value.len()) {
+            if self.selects(selector, Item::text(var, name, value))
+                && state.work.charge(value.len())
+            {
                 copy.push(&[name], value);
             }
             true
@@ -533,19 +642,19 @@ impl<'r> Run<'r> {
         {
             return known.binary_search(&number).is_ok();
         }
-        self.state.charge(item.name.len()) && regex.pattern.is_match(item.name)
+        self.state.work.charge(item.name.len()) && regex.pattern.is_match(item.name)
     }
 
     /// Whether the rule or `ctl` takes the value out. Also when that is not known, since
     /// there was too little work left to read the name.
     fn is_excluded(&self, link: &Link, item: Item<'_>) -> bool {
-        let over = self.state.work_over.replace(false);
+        let over = self.state.work.over.replace(false);
         let targets = self.rules.targets.get(link.exclusions).iter();
         let mut targets = targets.chain(&self.removed);
         let excluded =
             targets.any(|target| target.var == item.var && self.selects(target.selector, item));
-        let unread = self.state.work_over.get();
-        self.state.work_over.set(over || unread);
+        let unread = self.state.work.over.get();
+        self.state.work.over.set(over || unread);
         excluded || unread
     }
 
@@ -576,7 +685,7 @@ impl<'r> Run<'r> {
         };
         for &node in self.program.path(self.at) {
             let value = input.bytes(item.value, &current, cache);
-            if !self.state.charge(value.len()) {
+            if !self.state.work.charge(value.len()) {
                 whole = false;
                 break;
             }
@@ -627,7 +736,7 @@ impl<'r> Run<'r> {
 
     /// Runs the operator on one value, and the actions that belong to a match.
     fn check(&mut self, link: &Link, matcher: &Matcher, item: Item<'_>) {
-        if !self.state.charge(item.value.len()) {
+        if !self.state.work.charge(item.value.len()) {
             return;
         }
         let mut captured = false;
@@ -647,18 +756,22 @@ impl<'r> Run<'r> {
                 comparison,
                 argument,
             } => {
-                // A text of one piece is read where it is, others are built.
+                let State {
+                    tx,
+                    text,
+                    choice,
+                    matched,
+                    work,
+                    ..
+                } = &mut *self.state;
+                let vars = MacroVariables::new(self.view, self.body, *choice, matched, work);
                 let copies = self.rules.texts.get(*argument).len() > 1;
-                if !self.can_expand(*argument, copies) {
+                let Some(resolved) = vars.resolve(tx, self.rules, *argument, copies) else {
                     return;
-                }
-                let mut text = mem::take(&mut self.state.text);
-                let vars = self.variables();
-                let state = &*self.state;
-                let argument = state.tx.expand(self.rules, *argument, &vars, &mut text);
-                let fits = state.charge(argument.len());
+                };
+                let argument = tx.render(self.rules, resolved, &vars, text);
+                let fits = work.charge(argument.len());
                 let matched = fits && comparison.matches(argument, item.value);
-                self.state.text = text;
                 if !fits {
                     return;
                 }
@@ -667,7 +780,10 @@ impl<'r> Run<'r> {
         };
         let counts = matched != link.negated;
         // MATCHED_VARS gets a copy of both. Without it the match changes nothing.
-        if counts && !(self.state.charge(item.name.len()) && self.state.charge(item.value.len())) {
+        if counts
+            && !(self.state.work.charge(item.name.len())
+                && self.state.work.charge(item.value.len()))
+        {
             return;
         }
         // With "!" the captures of a match stay too.
@@ -688,65 +804,18 @@ impl<'r> Run<'r> {
         self.set_vars();
     }
 
-    /// Whether the work that is left is enough to find the values in this text, and to copy
-    /// them if it `copies`, and takes it. What the rule itself has in it is not counted.
-    /// A search ends when it is too much work. It is taken also when the answer is no.
-    fn can_expand(&self, text: Id<Text>, copies: bool) -> bool {
-        let vars = self.variables();
-        let left = self.state.work_left.get();
-        let most = left.max(FREE) / LOOK;
-        let (mut length, mut looks) = (0, 0);
-        for &part in self.rules.texts.get(text) {
-            let Part::Macro { var, key } = part else {
-                continue;
-            };
-            // TX needs no search.
-            if var == Var::Tx && !copies {
-                continue;
-            }
-            let key = key.map(|key| self.rules.keys.get(key));
-            let (value, seen) = match (var, key) {
-                (Var::Tx, Some(name)) => (self.state.tx.get(name, &vars), 0),
-                (Var::Tx, None) => (self.state.tx.iter(&vars).next().map(|(_, value)| value), 0),
-                _ => vars.find(var, key, most),
-            };
-            if copies {
-                length += value.map_or(0, <[u8]>::len);
-            }
-            looks += seen * LOOK;
-        }
-        let fits = self.state.charge(length + looks);
-        if !fits && looks > FREE {
-            self.state.work_left.set(left.saturating_sub(looks));
-        }
-        fits
-    }
-
     /// Without enough work left, a variable keeps the value that it had.
     fn set_vars(&mut self) {
+        let State {
+            tx,
+            choice,
+            matched,
+            work,
+            ..
+        } = &mut *self.state;
+        let vars = MacroVariables::new(self.view, self.body, *choice, matched, work);
         for &(name, value) in &self.program.effects(self.at).setvars {
-            let name_text = match name {
-                TxName::Dynamic(text) => Some(text),
-                TxName::Fixed(..) => None,
-            };
-            let value_text = match value {
-                Assign::Set(text)
-                | Assign::Add(Number::Dynamic(text))
-                | Assign::Subtract(Number::Dynamic(text)) => Some(text),
-                _ => None,
-            };
-            let mut texts = name_text.into_iter().chain(value_text);
-            if !texts.all(|text| self.can_expand(text, true)) {
-                continue;
-            }
-            let state = &mut *self.state;
-            let vars = Variables {
-                view: self.view,
-                body: self.body,
-                choice: state.choice,
-                matched: &state.matched,
-            };
-            state.tx.set_var(self.rules, name, value, &vars);
+            tx.set_var_metered(self.rules, name, value, &vars);
         }
     }
 
@@ -887,6 +956,49 @@ mod tests {
     use crate::transaction::variables::NoVariables;
     use std::collections::BTreeMap;
 
+    thread_local! {
+        pub(super) static MACRO_WALKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn macro_expansion_reuses_one_collection_walk() {
+        let limits = Limits::default();
+        for (argument, target) in [
+            (
+                "%{ARGS.want}",
+                &b"/?v=first&padding=other&want=first&want=last"[..],
+            ),
+            (
+                "%{ARGS.want}:%{ARGS.want}",
+                &b"/?v=first:first&padding=other&want=first&want=last"[..],
+            ),
+            ("%{ARGS.want}:%{ARGS.want}", &b"/?v=:&padding=other"[..]),
+        ] {
+            let program = program(&format!(
+                r#"SecRule ARGS:v "@streq {argument}" "id:1,phase:1,pass,nolog,setvar:tx.found=1""#
+            ));
+            MACRO_WALKS.set(0);
+            let state = evaluate(&program, target, &limits, &mut Cache::new(0));
+            assert_eq!(state.tx.get(b"found", &NoVariables), Some(&b"1"[..]));
+            assert_eq!(MACRO_WALKS.get(), 1, "collection walks for {argument}");
+        }
+    }
+
+    #[test]
+    fn macro_expansion_walks_each_setvar_text_once() {
+        let program = program(
+            r#"SecAction "id:1,phase:1,pass,nolog,setvar:tx.%{ARGS.key}=%{ARGS.want}:%{ARGS.want}""#,
+        );
+        let target = b"/?key=result&want=first&want=second";
+        MACRO_WALKS.set(0);
+        let state = evaluate(&program, target, &Limits::default(), &mut Cache::new(0));
+        assert_eq!(
+            state.tx.get(b"result", &NoVariables),
+            Some(&b"first:first"[..])
+        );
+        assert_eq!(MACRO_WALKS.get(), 2, "collection walks for dynamic setvar");
+    }
+
     fn program(rules: &str) -> Program {
         let loaded = load(
             Source {
@@ -938,8 +1050,8 @@ mod tests {
         assert_eq!(a.report.events(), b.report.events());
         assert_eq!(a.decision, b.decision);
         assert_eq!(tx(a), tx(b));
-        assert_eq!(a.work_left.get(), b.work_left.get());
-        assert_eq!(a.work_over.get(), b.work_over.get());
+        assert_eq!(a.work.left.get(), b.work.left.get());
+        assert_eq!(a.work.over.get(), b.work.over.get());
     }
 
     #[test]

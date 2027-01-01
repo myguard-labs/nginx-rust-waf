@@ -305,3 +305,88 @@ fn log_text_far_over_the_limit() {
         linear(engine, "long text", 16 << 10, long_value, as_target);
     }
 }
+
+#[test]
+fn macro_expansion_charges_each_lookup_at_the_exact_boundary() {
+    // The wanted name is the ninth entry. The later duplicate must not win.
+    let tail = b"&a=0&b=0&c=0&d=0&e=0&f=0&g=0&want=x&want=y";
+    let flag = Flag::WorkLimit;
+    for (argument, first, exact) in [
+        ("%{ARGS.want}", &b"/?v=x"[..], 72),
+        ("%{ARGS.want}:%{ARGS.want}", &b"/?v=x:x"[..], 146),
+    ] {
+        let target = [first, tail].concat();
+        let rules = format!(
+            r#"SecRule ARGS:v "@streq {argument}" "id:1,phase:1,pass,nolog,setvar:tx.found=1""#
+        );
+        for work in [exact - 1, exact, exact + 1] {
+            let limits = Limits {
+                work,
+                ..Limits::default()
+            };
+            let transaction = run(&engine(&rules, flag, limits), &target, &Vec::new(), b"");
+            assert_eq!(transaction.has(flag), work < exact, "{argument}, {work}");
+            assert_eq!(number(&transaction, "found"), (work >= exact).then_some(1));
+        }
+    }
+
+    // A missing value at the exact cap expands to nothing after searching every entry.
+    let rules =
+        r#"SecRule ARGS:v "@streq x%{ARGS.missing}" "id:1,phase:1,pass,nolog,setvar:tx.found=1""#;
+    let target = [&b"/?v=x"[..], tail].concat();
+    for work in [79, 80] {
+        let limits = Limits {
+            work,
+            ..Limits::default()
+        };
+        let transaction = run(&engine(rules, flag, limits), &target, &Vec::new(), b"");
+        assert_eq!(transaction.has(flag), work < 80);
+        assert_eq!(number(&transaction, "found"), (work == 80).then_some(1));
+    }
+}
+
+#[test]
+fn macro_expansion_reads_fresh_names_values_and_captures() {
+    let rules = r#"SecAction "id:1,phase:1,pass,nolog,setvar:tx.destination=before,setvar:tx.1=old"
+SecRule ARGS:capture "@rx ^(.*)$" "id:2,phase:1,pass,nolog,capture,setvar:tx.%{TX.destination}=%{TX.1}-%{ARGS.missing}-%{ARGS.pick},setvar:tx.destination=after,setvar:tx.1=7,setvar:tx.%{TX.destination}=%{TX.1},setvar:tx.%{TX.destination}=+%{ARGS.number},setvar:tx.%{TX.destination}=-%{TX.1},setvar:tx.wide=[%{ARGS.pick}]+%{ARGS.missing}=%{TX.after}"
+SecRule ARGS:check "@streq %{TX.after}" "id:3,phase:1,pass,nolog,setvar:tx.checked=1""#;
+    let flag = Flag::WorkLimit;
+    let transaction = run(
+        &engine(rules, flag, Limits::default()),
+        b"/?capture=new&pick=first&pick=second&number=2&check=2",
+        &Vec::new(),
+        b"",
+    );
+    assert!(!transaction.has(flag));
+    assert_eq!(transaction.tx(b"before"), Some(&b"new--first"[..]));
+    assert_eq!(number(&transaction, "after"), Some(2));
+    assert_eq!(transaction.tx(b"wide"), Some(&b"[first]+=2"[..]));
+    assert_eq!(number(&transaction, "checked"), Some(1));
+}
+
+#[test]
+fn macro_expansion_rejects_both_setvar_texts_before_truncating() {
+    let rules =
+        r#"SecAction "id:1,phase:1,pass,nolog,setvar:tx.%{ARGS.destination}=%{ARGS.value}""#;
+    let target = format!(
+        "/?destination={}&value={}",
+        "x".repeat(4097),
+        "y".repeat(1024)
+    );
+    let flag = Flag::WorkLimit;
+    for (work, rejected) in [(5000, true), (6000, false)] {
+        let limits = Limits {
+            tx: 4096,
+            work,
+            ..Limits::default()
+        };
+        let transaction = run(
+            &engine(rules, flag, limits),
+            target.as_bytes(),
+            &Vec::new(),
+            b"",
+        );
+        assert_eq!(transaction.has(flag), rejected, "{work}");
+        assert_eq!(transaction.has(Flag::TxLimit), !rejected, "{work}");
+    }
+}
