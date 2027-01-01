@@ -105,6 +105,22 @@ impl Pattern {
         let Some(regex) = &self.regex else {
             return true;
         };
+        let mut captures = captures;
+        if let Some(captures) = captures.as_deref_mut()
+            && regex.captures_len() == 1
+        {
+            let found = regex.find(value).filter(|found| match self.last_line {
+                LastLine::Empty(false) if value.last() == Some(&b'\n') => {
+                    found.start() < value.len()
+                }
+                _ => true,
+            });
+            if let Some(found) = found {
+                captures.push(Some(found.range()));
+                return true;
+            }
+            return false;
+        }
         let matched = match self.last_line {
             LastLine::Empty(good) if value.last() == Some(&b'\n') => regex
                 .find(value)
@@ -140,10 +156,6 @@ fn invalid<T>(error: &dyn std::fmt::Display) -> Result<T, CompileError> {
 }
 
 fn store(regex: &Regex, value: &[u8], captures: &mut Captures) {
-    if regex.captures_len() == 1 {
-        captures.push(regex.find(value).map(|found| found.range()));
-        return;
-    }
     let mut found = regex.capture_locations();
     if regex.captures_read(&mut found, value).is_some() {
         for number in 0..found.len() {
@@ -240,6 +252,29 @@ fn empty_at_end(hir: &Hir, caret: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_zero_span_and_terminal_newline() {
+        for (pattern, value, expected) in [
+            (&b"a+"[..], &b"baaa a"[..], Some(&b"aaa"[..])),
+            (b"a+", b"bbb", None),
+            (b"^$", b"x\n", None),
+            (b"^", b"", Some(&b""[..])),
+            (b"^|$", b"x\n", Some(&b""[..])),
+        ] {
+            let pattern = Pattern::compile(pattern).unwrap();
+            let mut captures = Captures::new();
+            assert_eq!(
+                pattern.matches(value, Some(&mut captures)),
+                expected.is_some()
+            );
+            assert_eq!(captures.get(value, 0), expected);
+        }
+        let empty = Pattern::compile(b"").unwrap();
+        let mut captures = Captures::new();
+        assert!(empty.matches(b"", Some(&mut captures)));
+        assert!(captures.is_empty());
+    }
 
     #[test]
     fn a_pattern_that_takes_too_much_memory_is_refused() {

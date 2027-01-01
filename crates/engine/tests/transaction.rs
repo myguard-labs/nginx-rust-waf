@@ -393,6 +393,15 @@ fn rules_links_and_values_run_in_order() {
     }
 }
 
+#[test]
+fn group_zero_capture_survives_misses_and_negation() {
+    let rules = r#"SecRule ARGS:a "@rx a+" "id:1,phase:1,pass,capture"
+        SecRule ARGS:b "@rx z+" "id:2,phase:1,pass,capture"
+        SecRule ARGS:b "!@rx z+" "id:3,phase:1,pass,capture""#;
+    let transaction = get(rules, Limits::default(), "a=baaa&b=bbb");
+    assert_eq!(transaction.tx(b"0"), Some(&b"aaa"[..]));
+}
+
 /// Each limit at its edge, where nothing is told, and one over.
 #[test]
 fn a_limit_is_told_when_it_is_passed() {
