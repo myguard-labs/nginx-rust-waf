@@ -25,6 +25,21 @@ permissions:
   contents: read
 
 jobs:
+  module-clang:
+    name: Build&Test / Module (mainline, clang)
+    runs-on: ubuntu-latest
+    # nginx, the module and the Valgrind runs of the leak test.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-tools.sh build
+      - name: The nginx build and load test with Clang
+        run: ci/run.sh nginx nginx-werror build symbols load module-test module-leak-test module-client-test live-test
+        env:
+          WAF_CC: clang
+
   fuzz:
     name: Fuzzing
     # A crash input can be an attack on the engine, and this repository is public: nothing
