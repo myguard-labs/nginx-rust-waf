@@ -66,14 +66,14 @@ const ngx_chain_t *waf_body(const ngx_http_request_t *r) {
 ngx_uint_t waf_body_complete(const ngx_http_request_t *r) {
     const ngx_http_request_body_t *body = r->request_body;
 
-    if (body == NULL || r->reading_body) {
+    /* A buffer chain can be present before nginx finishes saving the body. */
+    if (body == NULL || r->reading_body || !body->last_saved || body->rest != 0) {
         return 0;
     }
 
     /* A saved empty body can leave a zero-length file with no buffer chain. */
     return body->bufs != NULL
-           || (!r->discard_body && body->last_saved && body->rest == 0
-               && body->temp_file != NULL && body->temp_file->offset == 0);
+           || (!r->discard_body && body->temp_file != NULL && body->temp_file->offset == 0);
 }
 
 /* Whether the bytes of a buffer are only in its file. */
