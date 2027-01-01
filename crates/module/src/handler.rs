@@ -35,7 +35,7 @@ use crate::conf::{Location, Switch};
 use crate::event::{Line, Refusal, is_body_error};
 use crate::fail::forced;
 use crate::limit;
-use crate::request::{waf_body, waf_body_for_put, waf_chunked, waf_variable};
+use crate::request::{waf_body_complete, waf_body_for_put, waf_chunked, waf_variable};
 use crate::request_line::RequestLine;
 use crate::{Module, contained, in_pool};
 
@@ -363,10 +363,8 @@ impl Inspection {
         if cut || body.is_err() {
             self.transaction.body_cut();
         }
-        // A body of no bytes that nginx has read still has a buffer, which marks its end. One
-        // that nginx has thrown away has none.
         // SAFETY: the request is live.
-        let read = !unsafe { waf_body(request) }.is_null();
+        let read = unsafe { waf_body_complete(request) } != 0;
         let can_refuse = body.is_ok() && (read || !has_body(request));
         let decision = self
             .transaction

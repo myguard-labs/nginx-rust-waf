@@ -399,6 +399,7 @@ request 'a JSON body' '' '' 200 /proxy "${json[@]}" --data '{"a":1}'
 request 'an attack in a JSON body' '1' '' 200 /proxy "${json[@]}" --data '{"a":["b","attack"]}'
 request 'a JSON body with an error' '7' "$bad_body [uri \"/proxy\"]" 200 /proxy "${json[@]}" --data '{"a":'
 request 'an XML body' '' '' 200 /proxy "${xml[@]}" --data '<a>1</a>'
+request 'an XML body with client_body_in_file_only' '' '' 200 /file "${xml[@]}" --data '<a>1</a>'
 empty=(-H 'Content-Type: text/xml' "${chunked[@]}" --data '')
 request 'an empty chunked XML body' '7' "$bad_body [uri \"/proxy\"]" 200 /proxy "${empty[@]}"
 request 'the same with client_body_in_file_only' '7' "$bad_body [uri \"/file\"]" 200 /file "${empty[@]}"
