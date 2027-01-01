@@ -185,9 +185,9 @@ stage_regression() {
 
 # A report, never a gate on a percentage.
 stage_coverage() {
+    stage_nginx
     use_crs
-    cargo llvm-cov --locked --package "$ENGINE" --html --output-dir "$ROOT/.build/coverage"
-    cargo llvm-cov report --package "$ENGINE" | tee "$ROOT/.build/coverage/summary.txt"
+    ./ci/coverage.sh
 }
 
 # A fuzz target is fuzz/src/bin/<name>.rs with inputs in fuzz/corpus/<name>/ and

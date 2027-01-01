@@ -44,6 +44,7 @@ fail() {
 conf() {
     cat >"$CONF" <<CONF
 load_module $MODULE_SO;
+env LLVM_PROFILE_FILE;
 worker_processes 1;
 pid $WORK/nginx.pid;
 error_log $WORK/error.log info;

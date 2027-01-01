@@ -354,3 +354,44 @@ fn buffers_start_again_for_every_value() {
     let there_and_back = [T::Length, T::HexEncode];
     assert_eq!(buffers.run(&there_and_back, b"32"), Some(&b"32"[..]));
 }
+
+#[test]
+fn named_html_entities_and_unknown_names() {
+    for (input, expected) in [
+        ("&ast;", &b"*"[..]),
+        ("&midast;", &b"*"[..]),
+        ("&bsol;", &b"\\"[..]),
+        ("&comma;", &b","[..]),
+        ("&commat;", &b"@"[..]),
+        ("&grave;", &b"`"[..]),
+        ("&dollar;", &b"$"[..]),
+        ("&equals;", &b"="[..]),
+        ("&excl;", &b"!"[..]),
+        ("&hat;", &b"^"[..]),
+        ("&lbrace;", &b"{"[..]),
+        ("&rcub;", &b"}"[..]),
+        ("&lsqb;", &b"["[..]),
+        ("&rbrack;", &b"]"[..]),
+        ("&underbar;", &b"_"[..]),
+        ("&lpar;", &b"("[..]),
+        ("&rpar;", &b")"[..]),
+        ("&nonbreakingspace;", &[0xa0][..]),
+        ("&newline;", &b"\n"[..]),
+        ("&num;", &b"#"[..]),
+        ("&percnt;", &b"%"[..]),
+        ("&period;", &b"."[..]),
+        ("&plus;", &b"+"[..]),
+        ("&quest;", &b"?"[..]),
+        ("&semi;", &b";"[..]),
+        ("&sol;", &b"/"[..]),
+        ("&tab;", &b"\t"[..]),
+        ("&verticalline;", &b"|"[..]),
+        ("&unknown;", &b"&unknown;"[..]),
+    ] {
+        assert_eq!(
+            &*T::HtmlEntityDecode.apply(input.as_bytes()),
+            expected,
+            "{input}"
+        );
+    }
+}
