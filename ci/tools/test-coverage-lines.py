@@ -280,31 +280,38 @@ if len(sys.argv) > 2:
                       'macro_rules! m { (include) => { 1 }; }'):
             source.write_text(value, encoding="utf-8")
             subprocess.run(command, check=True)
-    # Each input can change between opens: all attribution must describe the
-    # first captured bytes, including when a profile path changes independently.
+    # Each input can change between opens. Scope, hashes and counters must
+    # describe the bytes first captured, even if the source is replaced then.
     import runpy
     from unittest.mock import patch
 
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
-        for crate in ("engine", "module"):
-            source = root / f"crates/{crate}/src/lib.rs"
-            source.parent.mkdir(parents=True)
-            source.write_text("fn production() {}\n", encoding="utf-8")
+        engine = root / "crates/engine/src/lib.rs"
+        module = root / "crates/module/src/lib.rs"
+        engine.parent.mkdir(parents=True)
+        module.parent.mkdir(parents=True)
+        original_source = b"fn production() {}\n#[cfg(test)]\nfn unit() {}\n"
+        engine.write_bytes(original_source)
+        module.write_bytes(b"fn production() {}\n")
         combined, profile = root / "combined.lcov", root / "profile.lcov"
-        original = (b"SF:crates/engine/src/lib.rs\nDA:1,1\nend_of_record\n"
+        original = (b"SF:crates/engine/src/lib.rs\nDA:1,1\nDA:3,1\nend_of_record\n"
                     b"SF:crates/module/src/lib.rs\nDA:1,1\nend_of_record\n")
         replacement = (b"SF:crates/engine/src/lib.rs\nDA:1,0\nend_of_record\n"
                        b"SF:crates/module/src/lib.rs\nDA:1,0\nend_of_record\n"
                        b"SF:/foreign/other.rs\nend_of_record\n")
         combined.write_bytes(original)
         profile.write_bytes(original)
-        reads = {combined: 0, profile: 0}
+        reads = {combined: 0, profile: 0, engine: 0}
         real_read_bytes, real_read_text = pathlib.Path.read_bytes, pathlib.Path.read_text
 
         def captured_bytes(path):
             if path in reads:
                 reads[path] += 1
+                if path == engine:
+                    data = real_read_bytes(path)
+                    path.write_bytes(b"fn production() {}\n\nfn replacement() {}\n")
+                    return data
                 return original if reads[path] == 1 else replacement
             return real_read_bytes(path)
 
@@ -321,10 +328,52 @@ if len(sys.argv) > 2:
             runpy.run_path(str(helper), run_name="__main__")
         report = json.loads((root / "rust-line-attribution.json").read_text())
         digest = hashlib.sha256(original).hexdigest()
-        assert reads == {combined: 1, profile: 1}
+        assert reads == {combined: 1, profile: 1, engine: 1}
         assert report["input_sha256"] == {"combined": digest, "profiles": {"normal": digest}}
         assert report["raw_combined"]["crates/engine/src/lib.rs"]["1"] == 1
         assert report["raw_profiles"]["normal"]["crates/engine/src/lib.rs"]["1"] == 1
+        assert report["source_sha256"]["crates/engine/src/lib.rs"] == hashlib.sha256(
+            original_source).hexdigest()
+        assert report["excluded"]["crates/engine/src/lib.rs"] == {"3": "cfg(test)"}
         assert len(report["combined_source_inventory"]) == 2
         assert len(report["profile_source_inventory"]["normal"]) == 2
+
+        published = root / "published"
+        staging = root / "staging"
+        command = [sys.executable, "-I", str(helper), str(combined), str(staging),
+                   "--source-root", str(root), "--scope-helper", sys.argv[2],
+                   "--publish-to", str(published), "--profile", f"normal={profile}"]
+        # A terminal LF is not another physical line. Neither a positive
+        # combined hit nor a zero in a separate profile can refer to it.
+        staging.mkdir()
+        for lcov_path, record, diagnostic in (
+            (combined, b"DA:4,1", "combined: LCOV line 4 exceeds 3 physical lines"),
+            (profile, b"DA:4,0", "normal: LCOV line 4 exceeds 3 physical lines"),
+        ):
+            lcov_path.write_bytes(original.replace(b"DA:3,1", record))
+            rejected = subprocess.run(command, capture_output=True, text=True, check=False)
+            assert rejected.returncode != 0 and diagnostic in rejected.stderr
+            assert not published.exists() and not list(staging.iterdir())
+            lcov_path.write_bytes(original)
+
+        (staging / "combined.lcov").write_bytes(original)
+        subprocess.run(command, check=True)
+        assert not staging.exists()
+        previous = {path.name: path.read_bytes() for path in published.iterdir()}
+        staging.mkdir()
+        module.write_text("#[cfg(test)] fn unit() {}", encoding="utf-8")
+        rejected = subprocess.run(command, capture_output=True, text=True, check=False)
+        assert rejected.returncode != 0 and "no eligible module production lines" in rejected.stderr
+        assert (staging / "engine-missing-lines.txt").is_file()
+        assert {path.name: path.read_bytes() for path in published.iterdir()} == previous
+
+        module.write_text("fn production() {}", encoding="utf-8")
+        combined.write_bytes(replacement)
+        (staging / "combined.lcov").write_bytes(replacement)
+        subprocess.run(command, check=True)
+        assert {path.name: path.read_bytes() for path in staging.iterdir()} == previous
+        report = json.loads((published / "rust-line-attribution.json").read_bytes())
+        assert report["input_sha256"]["combined"] == hashlib.sha256(
+            (published / "combined.lcov").read_bytes()).hexdigest()
+        assert "engine: 0/1 lines covered" in (published / "engine-missing-lines.txt").read_text()
     print("production scope and raw attribution: ok")
