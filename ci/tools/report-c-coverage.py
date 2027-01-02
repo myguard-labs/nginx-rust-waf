@@ -14,6 +14,8 @@ for path in sys.argv[1:]:
     files = [item for item in report["files"] if item["file"] == "src/request.c"]
     if len(files) != 1:
         sys.exit(f"error: {path} does not contain exactly one C shim")
+    if not any(line["count"] > 0 for line in files[0]["lines"]):
+        sys.exit(f"error: {path} has no executed C shim lines")
     for line in files[0]["lines"]:
         number = line["line_number"]
         lines[number] = lines.get(number, 0) + line["count"]

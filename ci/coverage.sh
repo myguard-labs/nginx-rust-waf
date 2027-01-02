@@ -3,6 +3,10 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Rust source coverage and a separate GCC/gcov report for the C shim.
 set -euo pipefail
+if [ "$EUID" -eq 0 ]; then
+    echo "error: run coverage as the unprivileged build user, not root" >&2
+    exit 1
+fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 : "${NGINX_BUILD_DIR:?run ci/run.sh nginx before coverage}"
@@ -18,6 +22,7 @@ export LLVM_COV="$LLVM_BIN/llvm-cov" LLVM_PROFDATA="$LLVM_BIN/llvm-profdata"
 command -v gcc >/dev/null
 command -v gcov >/dev/null
 python3 -I ci/tools/test-coverage-lines.py
+python3 -I ci/tools/test-report-c-coverage.py
 # Both packages' unit and integration test binaries are included in the Rust report.
 cargo llvm-cov --locked --package waf-engine --package waf-module --no-report
 cargo llvm-cov report --package waf-engine --json --output-path "$WORK/engine-unit.json"
