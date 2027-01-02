@@ -27,6 +27,7 @@ python3 -I ci/tools/test-coverage-lines.py ci/tools/coverage-lines.py "$SCOPE_HE
 python3 -I ci/tools/test-report-c-coverage.py
 # Both packages' unit and integration test binaries are included in the Rust report.
 cargo llvm-cov --locked --package waf-engine --package waf-module --no-report
+./ci/tools/cache-coverage.sh
 cargo llvm-cov report --package waf-engine --json --output-path "$WORK/engine-unit.json"
 python3 -I ci/tools/check-engine-coverage.py "$WORK/engine-unit.json"
 cargo llvm-cov report --package waf-engine --package waf-module --json --output-path "$WORK/unit.json"

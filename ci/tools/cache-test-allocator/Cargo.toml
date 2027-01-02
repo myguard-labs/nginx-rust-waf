@@ -1,0 +1,11 @@
+# Copyright (C) 2027 Thijs Eilander
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "cache-test-allocator"
+version = "0.1.0"
+edition = "2024"
+license = "BSD-2-Clause"
+publish = false
+
+[workspace]

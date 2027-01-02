@@ -6,7 +6,7 @@ resolver = "3"
 members = ["crates/engine", "crates/module"]
 # fuzz/ and the comparison benchmark are workspaces of their own: fuzz needs a
 # nightly Rust (fuzz/Cargo.toml), for the benchmark see bench/run.sh.
-exclude = ["bench", "fuzz"]
+exclude = ["bench", "ci/tools/cache-test-allocator", "fuzz"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,8 @@ publish = false
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+# cargo-llvm-cov enables the engine's isolated cache controls.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
