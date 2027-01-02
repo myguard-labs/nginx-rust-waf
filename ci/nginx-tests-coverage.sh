@@ -6,7 +6,12 @@ set -euo pipefail
 [ "$#" -eq 2 ] || { echo "usage: $0 <nginx> <module.so>" >&2; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NGINX="$(realpath -e "$1")"
-MODULE="$(realpath -e "$2")"
+IFS= read -r -d '' MODULE < <(realpath -ez -- "$2")
+nginx_quote() {
+    local path="$1"
+    path="${path//\\/\\\\}"
+    printf '"%s"' "${path//\"/\\\"}"
+}
 # shellcheck source=ci/tools/versions-env.sh
 source "$ROOT/ci/tools/versions-env.sh"
 load_versions_env "$ROOT/.github/versions.env"
@@ -18,14 +23,16 @@ git init -q "$WORK/tests"
 git -C "$WORK/tests" fetch -q --depth 1 https://github.com/nginx/nginx-tests.git "$NGINX_TESTS_VERSION"
 git -C "$WORK/tests" checkout -q --detach FETCH_HEAD
 [ "$(git -C "$WORK/tests" rev-parse HEAD)" = "$NGINX_TESTS_VERSION" ]
-cat > "$WORK/rules.conf" <<'RULES'
+rules="$WORK/waf rules.conf"
+cat > "$rules" <<'RULES'
 SecRule REQUEST_METHOD "@streq POST" "id:100001,phase:1,pass,log"
 SecRule REQUEST_METHOD "@streq POST" "id:100002,phase:2,pass,log"
 SecRule REQUEST_METHOD "@streq GET" "id:100003,phase:1,pass,log"
 RULES
 export TEST_NGINX_LEAVE=1 TEST_NGINX_BINARY="$NGINX"
-export TEST_NGINX_GLOBALS="load_module $MODULE; env LLVM_PROFILE_FILE;"
-export TEST_NGINX_GLOBALS_HTTP="waf on; waf_rules_file $WORK/rules.conf;"
+TEST_NGINX_GLOBALS="load_module $(nginx_quote "$MODULE"); env LLVM_PROFILE_FILE;"
+TEST_NGINX_GLOBALS_HTTP="waf on; waf_rules_file $(nginx_quote "$rules");"
+export TEST_NGINX_GLOBALS TEST_NGINX_GLOBALS_HTTP
 # Each case must execute the WAF, not merely pass the upstream assertions.
 for test in body.t body_chunked.t proxy_keepalive.t h2.t headers.t; do
     mkdir "$WORK/$test"

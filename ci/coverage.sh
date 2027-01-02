@@ -12,9 +12,11 @@ cd "$ROOT"
 : "${NGINX_BUILD_DIR:?run ci/run.sh nginx before coverage}"
 : "${WAF_CRS_DIR:?the coverage tests need the pinned CRS}"
 [ -x "$NGINX_BUILD_DIR/nginx" ] || { echo 'error: nginx is not built' >&2; exit 1; }
-mkdir -p "$ROOT/.build" "$ROOT/.build/coverage"
+mkdir -p "$ROOT/.build"
 WORK="$(mktemp -d "$ROOT/.build/coverage-run.XXXXXXXX")"
 trap 'rm -rf "${WORK:?}"' EXIT
+REPORT="$WORK/report"
+mkdir "$REPORT"
 export CARGO_TARGET_DIR="$WORK/target"
 LLVM_BIN="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin"
 export LLVM_COV="$LLVM_BIN/llvm-cov" LLVM_PROFDATA="$LLVM_BIN/llvm-profdata"
@@ -90,19 +92,20 @@ for i in "${!objects[@]}"; do
     [ -s "${objects[$i]%.gcno}.gcda" ] || { echo "error: missing C profile for ${objects[$i]}" >&2; exit 1; }
     (cd crates/module && gcov -b -c -j -t "${objects[$i]}") > "$WORK/shim-$i.json"
 done
-python3 -I ci/tools/report-c-coverage.py "$WORK/shim-0.json" "$WORK/shim-1.json" > "$ROOT/.build/coverage/shim-summary.txt"
+python3 -I ci/tools/report-c-coverage.py "$WORK/shim-0.json" "$WORK/shim-1.json" > "$REPORT/shim-summary.txt"
 cp "${profiles[@]}" "$WORK/target/llvm-cov-target/"
 export CARGO_TARGET_DIR="$WORK/target"
 unset CARGO_LLVM_COV_SHOW_ENV CARGO_LLVM_COV_TARGET_DIR CARGO_LLVM_COV_BUILD_DIR
 cargo llvm-cov report --package waf-engine --package waf-module --object "$MODULE" --object "$PANIC_SO" \
-    --html --output-dir "$ROOT/.build/coverage"
+    --html --output-dir "$REPORT"
 cargo llvm-cov report --package waf-engine --package waf-module --object "$MODULE" --object "$PANIC_SO" \
-    | tee "$ROOT/.build/coverage/summary.txt"
+    | tee "$REPORT/summary.txt"
 cargo llvm-cov report --package waf-engine --package waf-module --object "$MODULE" --object "$PANIC_SO" \
     --no-default-ignore-filename-regex --lcov --output-path "$WORK/combined.lcov"
-cp "$WORK/"{combined.lcov,unit.lcov,normal.lcov,fault.lcov,engine-unit.json,unit.json,normal.json,fault.json,unit-as-live.json} "$ROOT/.build/coverage/"
-python3 -I ci/tools/coverage-lines.py "$WORK/combined.lcov" "$ROOT/.build/coverage" \
+cp "$WORK/"{combined.lcov,unit.lcov,normal.lcov,fault.lcov,engine-unit.json,unit.json,normal.json,fault.json,unit-as-live.json} "$REPORT/"
+cat "$REPORT/shim-summary.txt"
+python3 -I ci/tools/coverage-lines.py "$REPORT/combined.lcov" "$REPORT" \
+    --publish-to "$ROOT/.build/coverage" \
     --source-root "$ROOT" --scope-helper "$SCOPE_HELPER" \
     --profile "unit=$WORK/unit.lcov" --profile "normal=$WORK/normal.lcov" \
     --profile "fault-test-features=$WORK/fault.lcov"
-cat "$ROOT/.build/coverage/shim-summary.txt"

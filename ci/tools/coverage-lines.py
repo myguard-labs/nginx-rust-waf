@@ -4,12 +4,16 @@
 
 import argparse
 import collections
+import ctypes
+import errno
 import hashlib
 import json
+import os
 import pathlib
 import posixpath
 import subprocess
 import sys
+import tempfile
 
 
 def owned_source(original, reported_root):
@@ -61,13 +65,18 @@ def source_inventory(data, reported_root):
     return inventory
 
 
-def excluded_lines(source, helper):
-    lines = source.read_bytes().decode("utf-8").replace("\r\n", "\n").split("\n")
-    result = subprocess.run([helper, str(source)], check=True, text=True,
-                            stdout=subprocess.PIPE)
+def excluded_lines(source, lines, helper, data):
+    # The helper accepts a path. Give it the same captured bytes used for the
+    # source lines and digest, even if the original path is replaced meanwhile.
+    with tempfile.NamedTemporaryFile(suffix=".rs") as snapshot:
+        snapshot.write(data)
+        snapshot.flush()
+        result = subprocess.run([helper, snapshot.name], capture_output=True, check=False)
+    if result.returncode:
+        raise ValueError(f"{source}: {result.stderr.decode('utf-8', errors='replace').strip()}")
     excluded = {}
     mixed = set()
-    for row in result.stdout.splitlines():
+    for row in result.stdout.decode("utf-8").splitlines():
         start_line, start_col, end_line, end_col, reason = row.split("\t")
         start_line, start_col, end_line, end_col = map(
             int, (start_line, start_col, end_line, end_col))
@@ -86,9 +95,8 @@ def excluded_lines(source, helper):
         for number in range(start_line, end_line + 1):
             # proc-macro2 span columns count characters. Drop a boundary line when
             # its outside portion contains whitespace, so adjacent code stays.
-            before = lines[number - 1][:start_col] if number == start_line else ""
-            after = lines[number - 1][end_col:] if number == end_line else ""
-            if not before.strip() and not after.strip():
+            if not (number == start_line and lines[number - 1][:start_col].strip()
+                    or number == end_line and lines[number - 1][end_col:].strip()):
                 excluded[number] = reason
             elif reason in ("cfg(test)", "test"):
                 mixed.add(number)
@@ -107,28 +115,49 @@ def read_profiles(parser, specs, reported_root):
     return profiles, inputs
 
 
-def classify(files, source_root, helper, profiles):
+def read_source_scopes(root, helper, files):
+    # A detached test module's declaration can have no LLVM counters.
+    # Inspect all owned source declarations before attributing any hits.
+    scopes = {}
+    line_counts = {}
+    source_digests = {}
+    for crate in ("engine", "module"):
+        for source in sorted((root / "crates" / crate / "src").rglob("*.rs")):
+            name = source.relative_to(root).as_posix()
+            data = source.read_bytes()
+            lines = data.decode("utf-8").replace("\r\n", "\n").split("\n")
+            line_counts[name] = len(lines) - (not data or data.endswith(b"\n"))
+            scopes[name] = excluded_lines(source, lines, helper, data)
+            if name in files:
+                source_digests[name] = hashlib.sha256(data).hexdigest()
+    return scopes, source_digests, line_counts
+
+
+def validate_counter_lines(inputs, line_counts):
+    for label, sources in inputs:
+        for name, counts in sources.items():
+            if name not in line_counts:
+                raise ValueError(f"{label}: no owned source for {name}")
+            if (last := max(counts)) > line_counts[name]:
+                raise ValueError(f"{label}: LCOV line {last} exceeds {line_counts[name]} "
+                                 f"physical lines in {name}")
+
+
+def classify(files, scopes, profiles):
     exclusions = {}
     mixed = {}
     unresolved_profile = {}
-    if helper:
-        # A detached test module's declaration can have no LLVM counters.
-        # Inspect all owned source declarations before attributing any hits.
-        scopes = {}
-        for crate in ("engine", "module"):
-            for source in sorted((source_root / "crates" / crate / "src").rglob("*.rs")):
-                scopes[source.relative_to(source_root).as_posix()] = excluded_lines(source, helper)
-        for name, counts in files.items():
-            scope, ambiguous = scopes[name]
-            exclusions[name] = {n: scope[n] for n in counts if n in scope}
-            mixed[name] = sorted(n for n in counts if n in ambiguous and n not in scope)
-            # Fault-feature builds can execute code that is absent from the
-            # production configuration. A merged hit alone cannot qualify it.
-            unresolved_profile[name] = sorted(
-                n for n, count in counts.items()
-                if count > 0 and n not in exclusions[name] and n not in mixed[name]
-                and not any(profiles.get(profile, {}).get(name, {}).get(n, 0) > 0
-                            for profile in ("unit", "normal")))
+    for name, counts in files.items():
+        scope, ambiguous = scopes[name]
+        exclusions[name] = {n: scope[n] for n in counts if n in scope}
+        mixed[name] = sorted(n for n in counts if n in ambiguous and n not in scope)
+        # Fault-feature builds can execute code that is absent from the
+        # production configuration. A merged hit alone cannot qualify it.
+        unresolved_profile[name] = sorted(
+            n for n, count in counts.items()
+            if count > 0 and n not in exclusions[name] and n not in mixed[name]
+            and not any(profiles.get(profile, {}).get(name, {}).get(n, 0) > 0
+                        for profile in ("unit", "normal")))
     return exclusions, mixed, unresolved_profile
 
 
@@ -172,7 +201,7 @@ def write_summary(crate, files, scopes, output, scoped):
 
 
 def write_attribution(args, files, profiles, scopes, inputs):
-    reported_root, combined_input, profile_inputs = inputs
+    reported_root, combined_input, profile_inputs, source_digests = inputs
     exclusions, mixed, unresolved_profile = scopes
     report = {"schema": 1, "raw_combined": files, "raw_profiles": profiles,
               "input_sha256": {
@@ -192,14 +221,29 @@ def write_attribution(args, files, profiles, scopes, inputs):
               "excluded": exclusions, "unresolved_mixed": mixed,
               "unresolved_profile": unresolved_profile,
               "combined_source_inventory": source_inventory(combined_input, reported_root),
-              "source_sha256": {
-                  name: hashlib.sha256((args.source_root / name).read_bytes()).hexdigest()
-                  for name in files},
+              "source_sha256": source_digests,
               "scope": ("Whole lines in recognized cfg(test) and test syntax and the exact "
                         "anonymous Program assertion are excluded; ambiguous and "
                         "feature-only lines remain.")}
     pathlib.Path(args.output, "rust-line-attribution.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def publish_report(staging, destination):
+    # A first run can rename directly. On Linux an exchange replaces a
+    # nonempty report atomically, leaving the old bundle in staging for cleanup.
+    try:
+        os.replace(staging, destination)
+        return
+    except OSError as error:
+        if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+            raise
+
+    at_fdcwd, rename_exchange = -100, 2
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(at_fdcwd, os.fsencode(staging), at_fdcwd, os.fsencode(destination),
+                      rename_exchange) != 0:
+        raise OSError(ctypes.get_errno(), "could not exchange coverage reports", destination)
 
 
 def main():
@@ -208,24 +252,35 @@ def main():
     parser.add_argument("output")
     parser.add_argument("--source-root", type=pathlib.Path)
     parser.add_argument("--scope-helper")
+    parser.add_argument("--publish-to", type=pathlib.Path,
+                        help="publish the completed output bundle on the same filesystem")
     parser.add_argument("--reported-root", type=pathlib.Path,
                         help="source root recorded in LCOV (defaults to --source-root)")
     parser.add_argument("--profile", action="append", default=[], metavar="NAME=LCOV")
     args = parser.parse_args()
     if bool(args.source_root) != bool(args.scope_helper):
         parser.error("--source-root and --scope-helper must be supplied together")
+    if args.publish_to and not args.scope_helper:
+        parser.error("--publish-to requires scoped attribution")
     if args.source_root:
         args.source_root = args.source_root.resolve()
     reported_root = args.reported_root or args.source_root
     combined_input = pathlib.Path(args.lcov).read_bytes()
     files = parse_lcov(combined_input, reported_root)
     profiles, profile_inputs = read_profiles(parser, args.profile, reported_root)
-    scopes = classify(files, args.source_root, args.scope_helper, profiles)
+    scopes = ({}, {}, {})
+    if args.scope_helper:
+        source_scopes, source_digests, line_counts = read_source_scopes(
+            args.source_root, args.scope_helper, files)
+        validate_counter_lines([("combined", files), *profiles.items()], line_counts)
+        scopes = classify(files, source_scopes, profiles)
     for crate in ("engine", "module"):
         write_summary(crate, files, scopes, args.output, args.scope_helper)
     if args.scope_helper:
         write_attribution(args, files, profiles, scopes,
-                          (reported_root, combined_input, profile_inputs))
+                          (reported_root, combined_input, profile_inputs, source_digests))
+    if args.publish_to:
+        publish_report(args.output, args.publish_to)
 
 
 if __name__ == "__main__":
