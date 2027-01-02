@@ -47,6 +47,40 @@ fn included(directory: &Path, pattern: &str) -> Result<Vec<String>, String> {
 }
 
 #[test]
+fn wildcard_from_current_directory() {
+    const CHILD: &str = "WAF_DISK_CWD_TEST_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let files = Disk.include("*.conf", "main.conf", 100).unwrap();
+        let names: Vec<_> = files.iter().map(|file| file.name.as_ref()).collect();
+        assert_eq!(names, ["a.conf", "b.conf"]);
+        assert_eq!(
+            Disk.include("*.missing", "main.conf", 100).unwrap_err(),
+            "not found"
+        );
+        fs::write("child-complete", "").unwrap();
+        return;
+    }
+
+    let dir = directory(&format!("waf-disk-cwd-{}", std::process::id()));
+    fs::write(dir.join("b.conf"), "b").unwrap();
+    fs::write(dir.join("a.conf"), "a").unwrap();
+    fs::write(dir.join(".hidden.conf"), "hidden").unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "wildcard_from_current_directory", "--nocapture"])
+        .env(CHILD, "1")
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    let completed = dir.join("child-complete").is_file();
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(status.success(), "current-directory child failed: {status}");
+    assert!(
+        completed,
+        "current-directory child did not run its assertions"
+    );
+}
+
+#[test]
 fn an_include_finds_files_next_to_the_file_that_names_them() {
     let dir = directory("include");
     for name in [

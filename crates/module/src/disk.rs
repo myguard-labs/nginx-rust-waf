@@ -139,3 +139,30 @@ fn present<T>(path: &Path, result: io::Result<T>) -> Result<Option<T>, String> {
         Err(error) => Err(format!("{}: {error}", path.display())),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::present;
+    use std::io::{self, ErrorKind};
+    use std::path::Path;
+
+    #[test]
+    fn non_absence_io_errors_are_reported() {
+        let path = Path::new("rules");
+        assert_eq!(present(path, Ok(42)).unwrap(), Some(42));
+        for kind in [ErrorKind::NotFound, ErrorKind::NotADirectory] {
+            assert_eq!(
+                present::<()>(path, Err(io::Error::from(kind))).unwrap(),
+                None
+            );
+        }
+        assert_eq!(
+            present::<()>(
+                path,
+                Err(io::Error::new(ErrorKind::PermissionDenied, "denied"))
+            )
+            .unwrap_err(),
+            "rules: denied"
+        );
+    }
+}

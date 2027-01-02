@@ -583,24 +583,7 @@ request 'a panic after the body was read' '2' 'not inspected: internal error, se
 request 'the body after a panic' '1' '' 200 /proxy --data a=attack
 stop_nginx
 
-# The module that cannot read the temporary file of a body: its reads come from here.
-sed 's/ngx_read_file\x00/ngx_read_filX\x00/g' "$SHIPPED_SO" >"$WORK/unreadable.so"
-cc -shared -fPIC -x c - -o "$WORK/no_read.so" <<'C'
-#include <sys/types.h>
-ssize_t ngx_read_filX(void *file, void *buf, size_t size, off_t offset);
-ssize_t ngx_read_filX(void *file, void *buf, size_t size, off_t offset)
-{
-    (void) file; (void) buf; (void) size; (void) offset;
-    return -1;
-}
-C
-use_module "$WORK/unreadable.so"
-LD_PRELOAD="$WORK/no_read.so" start
-# The query is still in phase 2, and the backend gets the body.
-request 'a temporary file that cannot be read' '1' \
-    'the body is not inspected: cannot read its temporary file' 200 \
-    '/saved?q=attack' --data-binary "@$WORK/long"
-stop_nginx
+"$(dirname "${BASH_SOURCE[0]}")/module-body-test.sh" "$NGINX" "$SHIPPED_SO"
 
 # The module without memory for a request: its call for no bytes gets nothing.
 sed 's/ngx_pool_cleanup_add\x00/ngx_pool_cleanup_adX\x00/g' "$SHIPPED_SO" >"$WORK/cleanup.so"
