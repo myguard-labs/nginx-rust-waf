@@ -397,6 +397,25 @@ mod tests {
     use crate::request::{Head, Limits};
     use crate::seclang::{Limits as LoadLimits, MemoryLoader, Source, Support, load};
 
+    #[test]
+    fn empty_processor_message_and_no_variables() {
+        use crate::tx::Variables as _;
+
+        let mut choice = Choice::new(None);
+        choice.set(crate::seclang::BodyProcessor::Multipart);
+        let body = Body::default();
+        assert_eq!(
+            body.single(Var::ReqbodyProcessor, choice),
+            Some(&b"MULTIPART"[..])
+        );
+        assert_eq!(
+            body.single(Var::ReqbodyProcessorErrorMsg, choice),
+            Some(&b""[..])
+        );
+        assert_eq!(NoVariables.first(Var::Args, None), None);
+        assert_eq!(NoVariables.kept(0..1), b"");
+    }
+
     /// Arguments, matches and values of the body: the search ends at the value, or after
     /// one more than it may look at.
     #[test]

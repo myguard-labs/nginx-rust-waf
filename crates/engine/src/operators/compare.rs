@@ -50,10 +50,31 @@ impl Comparison {
             Self::EndsWith => value.ends_with(argument),
             Self::StrEq => value == argument,
             Self::Within => within(argument, value),
-            Self::Eq | Self::Ge | Self::Gt | Self::Lt | Self::Le => {
-                self.holds(self.number(value), self.number(argument))
-            }
+            Self::Eq => Numeric::Eq.matches(argument, value),
+            Self::Ge => Numeric::Ge.matches(argument, value),
+            Self::Gt => Numeric::Gt.matches(argument, value),
+            Self::Lt => Numeric::Lt.matches(argument, value),
+            Self::Le => Numeric::Le.matches(argument, value),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Numeric {
+    Eq,
+    Ge,
+    Gt,
+    Lt,
+    Le,
+}
+
+impl Numeric {
+    fn matches(self, argument: &[u8], value: &[u8]) -> bool {
+        self.holds(self.number(value), self.number(argument))
+    }
+
+    fn fixed(self, argument: &[u8]) -> Fixed {
+        Fixed::Number(self, self.number(argument))
     }
 
     /// 3.0.19 reads the numbers of `@eq` as "int", where one that does not fit is 0,
@@ -72,7 +93,6 @@ impl Comparison {
             Self::Gt => value > argument,
             Self::Lt => value < argument,
             Self::Le => value <= argument,
-            _ => false,
         }
     }
 }
@@ -125,19 +145,21 @@ pub fn is_space(byte: u8) -> bool {
 
 /// A comparison with an argument that never changes.
 #[derive(Debug)]
-pub enum Fixed {
+pub(super) enum Fixed {
     Text(Comparison, Box<[u8]>),
     Contains(Box<Finder<'static>>),
-    Number(Comparison, i64),
+    Number(Numeric, i64),
 }
 
 impl Fixed {
     pub fn new(comparison: Comparison, argument: &[u8]) -> Self {
         match comparison {
             Comparison::Contains => Self::Contains(Box::new(Finder::new(argument).into_owned())),
-            Comparison::Eq | Comparison::Ge | Comparison::Gt | Comparison::Lt | Comparison::Le => {
-                Self::Number(comparison, comparison.number(argument))
-            }
+            Comparison::Eq => Numeric::Eq.fixed(argument),
+            Comparison::Ge => Numeric::Ge.fixed(argument),
+            Comparison::Gt => Numeric::Gt.fixed(argument),
+            Comparison::Lt => Numeric::Lt.fixed(argument),
+            Comparison::Le => Numeric::Le.fixed(argument),
             _ => Self::Text(comparison, argument.into()),
         }
     }
@@ -156,9 +178,7 @@ impl Fixed {
         match self {
             Self::Text(comparison, argument) => comparison.matches(argument, value),
             Self::Contains(finder) => finder.find(value).is_some(),
-            Self::Number(comparison, argument) => {
-                comparison.holds(comparison.number(value), *argument)
-            }
+            Self::Number(number, argument) => number.holds(number.number(value), *argument),
         }
     }
 }

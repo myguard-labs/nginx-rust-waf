@@ -1227,3 +1227,19 @@ fn repeated_exact_selectors_charge_the_same_work_as_scans() {
         assert_eq!(transaction.tx(b"n"), Some(&b"1"[..]));
     }
 }
+
+#[test]
+fn coverage_check_debug_and_body_flag_conversions() {
+    use waf_engine::transaction::Checks;
+    assert_eq!(
+        format!("{:?}", Checks::default()),
+        "Checks { headers: 0, body: 0 }"
+    );
+    for (body, transaction) in [
+        (body::Flag::JsonNul, Flag::JsonNul),
+        (body::Flag::JsonInvalidText, Flag::JsonInvalidText),
+        (body::Flag::DuplicatePartHeader, Flag::DuplicatePartHeader),
+    ] {
+        assert_eq!(Flag::from(body), transaction);
+    }
+}

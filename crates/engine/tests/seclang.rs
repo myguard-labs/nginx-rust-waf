@@ -612,8 +612,46 @@ fn a_disruptive_default_action_that_is_not_supported() {
     // `block` cannot say what `block` does.
     for list in ["log", "log,block"] {
         let error = fails(&format!("SecDefaultAction \"phase:2,{list}\"\n"));
-        assert!(error.contains("needs a disruptive action"), "{error}");
+        assert_eq!(
+            error,
+            "main.conf:1: SecDefaultAction needs a disruptive action, such as pass"
+        );
     }
+}
+
+#[test]
+fn proxy_is_disruptive_but_cannot_be_a_default() {
+    let support = everything();
+    let loader = MemoryLoader::new();
+    for (actions, expected) in [
+        ("deny,proxy:/sample", "proxy"),
+        ("proxy:/sample,deny", "deny"),
+    ] {
+        let text = format!("SecAction \"id:1,phase:2,{actions}\"\n");
+        let loaded = with(&support, &text, &loader).unwrap();
+        assert_eq!(effects(&loaded, 0), expected, "{text}");
+    }
+
+    for actions in ["proxy:/sample", "pass,proxy:/sample", "proxy:/sample,pass"] {
+        let text = format!("\nSecDefaultAction \"phase:2,{actions}\"\n");
+        let error = with(&support, &text, &loader).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "main.conf:2: proxy in SecDefaultAction is not supported",
+            "{text}"
+        );
+    }
+
+    let error = with(
+        &support,
+        "SecRule ARGS \"@rx a\" \"id:1,phase:2,chain\"\nSecRule ARGS \"@rx b\" \"proxy:/sample\"\n",
+        &loader,
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "main.conf:2: only the first rule of a chain can have a disruptive action"
+    );
 }
 
 /// As libmodsecurity they do nothing here. It says nothing about them.

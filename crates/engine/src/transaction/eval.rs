@@ -997,6 +997,58 @@ mod tests {
     }
 
     #[test]
+    fn deferred_comparison_renders_captured_and_request_values() {
+        let program = program(
+            r#"SecRule ARGS:source "@rx ^(first)$" "id:1,phase:1,pass,nolog,capture"
+SecRule ARGS:value "@streq %{TX.1}:%{ARGS.second}:%{ARGS.third}" "id:2,phase:1,pass,nolog,setvar:tx.found=1""#,
+        );
+        let state = evaluate(
+            &program,
+            b"/?source=first&second=middle&third=last&value=first:middle:last",
+            &Limits::default(),
+            &mut Cache::new(0),
+        );
+        assert_eq!(state.tx.get(b"1", &NoVariables), Some(&b"first"[..]));
+        assert_eq!(state.tx.get(b"found", &NoVariables), Some(&b"1"[..]));
+    }
+
+    #[test]
+    fn synthetic_kept_capture_expands_via_transaction_variables() {
+        let program = program(
+            r#"SecRule ARGS:source "@rx ^(.*)$" "id:1,phase:1,pass,nolog,capture"
+SecRule ARGS:value "@streq [%{TX.1}]" "id:2,phase:1,pass,nolog""#,
+        );
+        let limits = Limits::default();
+        let request = request(&program, b"/?source=abcdefghijklmnopqrstuvwxyz", &limits);
+        let body = Body::default();
+        let matched = Matched::default();
+        let work = Work {
+            left: Cell::new(limits.work),
+            over: Cell::new(false),
+        };
+        let vars =
+            MacroVariables::new(request.view(b""), &body, Choice::new(None), &matched, &work);
+        let value = b"abcdefghijklmnopqrstuvwxyz";
+        let mut captures = Captures::new();
+        let Some(Matcher::Compiled(operator)) = program.matcher(0) else {
+            panic!("compiled capture")
+        };
+        assert!(operator.call(value, Some(&mut captures)).matched);
+        let mut tx = Tx::new(limits.tx);
+        tx.capture(&captures, value, Some(0));
+        let Some(Matcher::Late { argument, .. }) = program.matcher(1) else {
+            panic!("late comparison")
+        };
+        let resolved = vars.resolve(&tx, program.rules(), *argument, true).unwrap();
+        let mut buffer = Vec::new();
+        // Transaction variables currently keep no capture backing store.
+        assert_eq!(
+            tx.render(program.rules(), resolved, &vars, &mut buffer),
+            b"[]"
+        );
+    }
+
+    #[test]
     fn macro_expansion_reuses_one_collection_walk() {
         let limits = Limits::default();
         for (argument, target) in [
