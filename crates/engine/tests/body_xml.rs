@@ -145,6 +145,68 @@ fn decoded_text_reports_an_invalid_character_after_ordinary_text() {
 }
 
 #[test]
+fn an_incomplete_character_before_a_patched_character_keeps_the_prefix() {
+    let seen = malformed(declared("EUC-JP", b"<a>notes\xa4 \xa1\xc1</a>"));
+    assert_eq!(seen.text, Some(built("notes")));
+}
+
+#[test]
+fn non_ascii_text_without_combining_marks_stays_as_decoded() {
+    let seen = read(declared("CP1258", b"<a>caf\xe9</a>"));
+    assert_eq!(seen.error, None);
+    assert_eq!(seen.flags, []);
+    assert_eq!(seen.text, Some(built("café")));
+}
+
+#[test]
+fn processing_instruction_data_needs_a_space() {
+    assert_eq!(good("<?notes draft?><a>notes</a>"), "notes");
+    assert_eq!(malformed("<?notes!draft?><a>notes</a>").text, None);
+}
+
+#[test]
+fn an_entity_reference_name_cannot_have_a_space() {
+    let seen = read("<!DOCTYPE a SYSTEM 'notes.dtd'><a>notes &first second;</a>");
+    assert_eq!(seen.error, Some(Error::Xml("Failed to parse document.")));
+    assert_eq!(seen.flags, [Flag::XmlExternalDtd]);
+    assert_eq!(seen.text, Some(borrowed("notes ")));
+}
+
+#[test]
+fn a_sink_can_ignore_xml_values_and_still_receive_limit_flags() {
+    #[derive(Default)]
+    struct Flags(Vec<Flag>);
+
+    impl<'b> Sink<'b> for Flags {
+        fn argument(&mut self, _: Bytes<'b, '_>, _: Bytes<'b, '_>) {
+            panic!("an argument");
+        }
+        fn file(&mut self, _: File<'b, '_>) {
+            panic!("a file");
+        }
+        fn filename(&mut self, _: Bytes<'b, '_>, _: Bytes<'b, '_>) {
+            panic!("a file name");
+        }
+        fn part_header(&mut self, _: Bytes<'b, '_>, _: Bytes<'b, '_>) {
+            panic!("a part header");
+        }
+        fn flag(&mut self, flag: Flag) {
+            self.0.push(flag);
+        }
+    }
+
+    let mut flags = Flags::default();
+    let body = b"<a label='notes'>draft<b page='1'/></a>";
+    let limits = Limits {
+        xml_attributes: 1,
+        ..Limits::default()
+    };
+    let result = body::parse(Processor::Xml, b"text/xml", body, &limits, &mut flags);
+    assert_eq!(result, Err(Error::Xml("Too many attributes.")));
+    assert_eq!(flags.0, [Flag::XmlAttributesLimit]);
+}
+
+#[test]
 fn values_are_borrowed_where_they_are_not_built() {
     let seen = read(r#"<a x="v"><b>hello</b></a>"#);
     assert_eq!(seen.text, Some(borrowed("hello")));

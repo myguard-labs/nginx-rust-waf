@@ -11,6 +11,35 @@ use super::{Bytes, Error, Flag, Sink};
 /// hex digits stays as it is. The pairs after the first `arguments` are left out, with
 /// a flag and an error.
 pub fn parse<'b>(body: &'b [u8], arguments: usize, sink: &mut impl Sink<'b>) -> Result<(), Error> {
+    parse_form(body, arguments, sink)
+}
+
+/// A form produces pairs, bad-escape notices and argument-limit notices.
+pub(crate) trait FormSink<'b> {
+    fn argument(&mut self, name: Bytes<'b, '_>, value: Bytes<'b, '_>);
+    fn bad_escape(&mut self);
+    fn arguments_limit(&mut self);
+}
+
+impl<'b, S: Sink<'b>> FormSink<'b> for S {
+    fn argument(&mut self, name: Bytes<'b, '_>, value: Bytes<'b, '_>) {
+        Sink::argument(self, name, value);
+    }
+
+    fn bad_escape(&mut self) {
+        self.flag(Flag::UrlEncoded);
+    }
+
+    fn arguments_limit(&mut self) {
+        self.flag(Flag::ArgumentsLimit);
+    }
+}
+
+pub(crate) fn parse_form<'b>(
+    body: &'b [u8],
+    arguments: usize,
+    sink: &mut impl FormSink<'b>,
+) -> Result<(), Error> {
     // Decoded text of one pair; never longer than the pair.
     let mut built = Vec::new();
     let mut bad = false;
@@ -27,7 +56,7 @@ pub fn parse<'b>(body: &'b [u8], arguments: usize, sink: &mut impl Sink<'b>) -> 
                 rest = pair.next;
             }
             report(bad, sink);
-            sink.flag(Flag::ArgumentsLimit);
+            sink.arguments_limit();
             return Err(Error::ArgumentsLimit);
         }
         left -= 1;
@@ -58,9 +87,9 @@ pub fn parse<'b>(body: &'b [u8], arguments: usize, sink: &mut impl Sink<'b>) -> 
     Ok(())
 }
 
-fn report<'b>(bad: bool, sink: &mut impl Sink<'b>) {
+fn report<'b>(bad: bool, sink: &mut impl FormSink<'b>) {
     if bad {
-        sink.flag(Flag::UrlEncoded);
+        sink.bad_escape();
     }
 }
 

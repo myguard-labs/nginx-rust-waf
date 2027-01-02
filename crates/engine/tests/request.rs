@@ -408,6 +408,37 @@ fn arguments_up_to_the_limit() {
 }
 
 #[test]
+fn query_decoding_and_both_flags_survive_the_argument_limit() {
+    let target = b"/?first+name=Jane%20Doe&note=100%";
+    let exact = Limits {
+        arguments: 2,
+        ..Limits::default()
+    };
+    let found = limited(target, &[], &exact);
+    assert_eq!(flags(&found), [Flag::UrlEncoded]);
+    assert_eq!(
+        all(&found, Var::ArgsGet),
+        owned(&[("first name", "Jane Doe"), ("note", "100%")])
+    );
+
+    let one = Limits {
+        arguments: 1,
+        ..exact
+    };
+    let found = limited(target, &[], &one);
+    assert_eq!(flags(&found), [Flag::ArgumentsLimit, Flag::UrlEncoded]);
+    assert_eq!(
+        all(&found, Var::ArgsGet),
+        owned(&[("first name", "Jane Doe")])
+    );
+    assert_eq!(single(&found, Var::ArgsCombinedSize), b"18.000000");
+    assert_eq!(found.arguments_left(), 0);
+
+    let found = limited(b"/?first+name=Jane%20Doe&note=100%25", &[], &one);
+    assert_eq!(flags(&found), [Flag::ArgumentsLimit]);
+}
+
+#[test]
 fn cookies_and_headers_up_to_the_limit() {
     for (count, over) in [(1000, false), (1001, true)] {
         let cookie = "a;".repeat(count);
