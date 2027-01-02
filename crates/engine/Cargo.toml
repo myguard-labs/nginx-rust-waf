@@ -26,6 +26,9 @@ regex = { version = "1.13.2", default-features = false, features = ["std", "perf
 regex-syntax = { version = "0.8.12", default-features = false, features = ["std"] }
 sha1 = "0.11"
 
+[dev-dependencies]
+cache-test-allocator = { path = "../../ci/tools/cache-test-allocator" }
+
 [[bench]]
 name = "operators"
 harness = false

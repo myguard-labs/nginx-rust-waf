@@ -83,6 +83,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "cache-test-allocator"
+version = "0.1.0"
+
+[[package]]
 name = "cc"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -557,6 +561,7 @@ dependencies = [
  "ahash",
  "aho-corasick",
  "barbacane-libinjection",
+ "cache-test-allocator",
  "encoding_rs",
  "hashbrown",
  "memchr",

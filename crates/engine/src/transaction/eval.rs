@@ -1309,4 +1309,145 @@ SecRule ARGS:v "@streq ab" "id:2,phase:2,pass,log,t:lowercase,t:removeWhitespace
         assert_eq!(actual.current.capacity(), expected.current.capacity());
         assert_eq!(actual.next.capacity(), expected.next.capacity());
     }
+
+    #[cfg(coverage)]
+    mod cache_alloc {
+        use super::*;
+        use cache_test_allocator::observe;
+        use std::alloc::Layout;
+
+        #[derive(Clone, Copy, Debug)]
+        enum Reserve {
+            Table,
+            Bytes,
+        }
+
+        fn check_reserve(reserve: Reserve, fail_once: bool) {
+            let program = super::program(
+                r#"SecRule ARGS:v "@streq alpha" "id:1,phase:1,pass,log,t:lowercase,setvar:tx.seen=%{MATCHED_VAR}"
+    SecRule ARGS:v "@streq alpha" "id:2,phase:1,pass,log,t:lowercase""#,
+            );
+            let limits = Limits::default();
+            let request = super::request(&program, b"/?v=ALPHA", &limits);
+            let id = request
+                .view(&[])
+                .values(Var::Args)
+                .unwrap()
+                .next()
+                .unwrap()
+                .id;
+            let &[node] = program.path(0) else {
+                panic!("the first rule must have one transform");
+            };
+            assert!(program.reuses_step(node, 1));
+            let key = (id, node);
+            let sentinel = (id, 0);
+            let mut cache = Cache::default();
+            let expected_layout = match reserve {
+                Reserve::Table => {
+                    // An unchanged value with an empty cache reserves only the initial table.
+                    let mut calibration = Cache::default();
+                    let observed = observe(None, false, || calibration.record(sentinel, None));
+                    assert_eq!(observed.attempts, 1, "initial table allocation");
+                    assert!(matches!(calibration.get(sentinel), Some(Output::Same)));
+                    let layout = observed.last.unwrap();
+                    assert_eq!(layout.size(), calibration.heap_bytes());
+                    assert_eq!(cache.heap_bytes(), 0);
+                    layout
+                }
+                Reserve::Bytes => {
+                    // Keep one entry in the existing table while the byte arena is still empty.
+                    cache.record(sentinel, None);
+                    assert!(matches!(cache.get(sentinel), Some(Output::Same)));
+                    Layout::from_size_align(256, align_of::<u8>()).unwrap()
+                }
+            };
+            let initial_heap = cache.heap_bytes();
+            let mut state = State::new(&limits, Choice::new(None), program.rules().mode);
+            // Allocate scratch before arming the allocator for cache growth.
+            state.next.reserve_exact(5);
+            let body = Body::default();
+            let mut run = Run::new(&program, &limits, &request, &body, &mut state);
+            run.phase_bit = 1;
+            let observed = observe(Some(expected_layout), fail_once, || {
+                run.rule(0, &mut cache);
+            });
+
+            assert_eq!(
+                state.tx.get(b"seen", &NoVariables),
+                Some(&b"alpha"[..]),
+                "the rule must match the transformed scratch value and store it in TX.seen"
+            );
+            assert!(matches!(state.report.events(), [Event::Rule(message)] if message.id == 1));
+            assert_eq!(state.current, b"alpha");
+            assert_eq!(cache.applications, 1);
+            if fail_once {
+                assert!(
+                    cache.get(key).is_none(),
+                    "failed reserve must not create a cache entry"
+                );
+                assert_eq!(
+                    cache.heap_bytes(),
+                    initial_heap,
+                    "failed reserve must not grow the cache"
+                );
+            } else {
+                let Some(Output::Changed(span)) = cache.get(key) else {
+                    panic!("successful reserve must cache the transformed bytes");
+                };
+                assert_eq!(cache.bytes(span), b"alpha");
+                let use_bytes = if matches!(reserve, Reserve::Table) {
+                    256
+                } else {
+                    0
+                };
+                assert_eq!(
+                    cache.heap_bytes() - initial_heap,
+                    expected_layout.size() + use_bytes
+                );
+            }
+            if matches!(reserve, Reserve::Bytes) {
+                assert!(matches!(cache.get(sentinel), Some(Output::Same)));
+            }
+            assert_eq!(
+                observed.last,
+                Some(expected_layout),
+                "selected reserve layout"
+            );
+            assert_eq!(observed.attempts, 1, "selected reserve attempts");
+            assert_eq!(
+                observed.failures,
+                usize::from(fail_once),
+                "selected reserve failures"
+            );
+            eprintln!(
+                "{reserve:?}: {expected_layout:?}, attempts={}, failures={}",
+                observed.attempts, observed.failures
+            );
+        }
+
+        #[test]
+        #[ignore = "run in an isolated process by CI coverage"]
+        fn table_reserve_succeeds() {
+            check_reserve(Reserve::Table, false);
+        }
+
+        #[test]
+        #[ignore = "run in an isolated process by CI coverage"]
+        fn table_reserve_fails() {
+            check_reserve(Reserve::Table, true);
+        }
+
+        #[test]
+        #[ignore = "run in an isolated process by CI coverage"]
+        fn byte_reserve_succeeds() {
+            check_reserve(Reserve::Bytes, false);
+        }
+
+        #[test]
+        #[ignore = "run in an isolated process by CI coverage"]
+        fn byte_reserve_fails() {
+            check_reserve(Reserve::Bytes, true);
+        }
+    }
 }
