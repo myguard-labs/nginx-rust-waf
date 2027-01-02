@@ -7,7 +7,7 @@ use std::cell::{Cell, OnceCell};
 
 use super::Limits;
 use super::error::{Error, Syntax};
-use super::lexer::{Directive, Lexer};
+use super::lexer::{Directive, Item, Lexer};
 use super::loader::{Loader, Source};
 use super::pool::index32;
 use super::target::count_lines;
@@ -131,7 +131,7 @@ pub(crate) fn read<'f, 'l: 'f>(
     while let Some(top) = stack.last_mut() {
         let next = top.lexer.next();
         let next = next.map_err(|problem| files.syntax(top.file, problem))?;
-        let Some((start, directive)) = next else {
+        let Some((start, item)) = next else {
             stack.pop();
             continue;
         };
@@ -143,9 +143,12 @@ pub(crate) fn read<'f, 'l: 'f>(
             line: top.line,
         };
 
-        let Directive::Include(path) = directive else {
-            statements.push(Statement { place, directive });
-            continue;
+        let path = match item {
+            Item::Include(path) => path,
+            Item::Directive(directive) => {
+                statements.push(Statement { place, directive });
+                continue;
+            }
         };
         let path = std::str::from_utf8(path)
             .map_err(|_| files.error(place, "the file name is not valid UTF-8"))?;
