@@ -383,8 +383,6 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             Directive::InComment(name) => {
                 self.skip(place, None, 0, Unsupported::InComment, show(name));
             }
-            // `read` replaced it by what is in the file.
-            Directive::Include(_) => {}
         }
         Ok(())
     }

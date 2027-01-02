@@ -9,10 +9,15 @@ use memchr::{memchr, memchr_iter, memchr2};
 use super::error::{Syntax, show, syntax};
 use super::rules::Mode;
 
-/// A directive and its arguments, without the quotes around them.
+/// A lexed directive, including file names that the reader must expand.
+pub(crate) enum Item<'a> {
+    Include(&'a [u8]),
+    Directive(Directive<'a>),
+}
+
+/// A directive for the builder, with its arguments stripped of their surrounding quotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Directive<'a> {
-    Include(&'a [u8]),
     Rule {
         targets: &'a [u8],
         operator: &'a [u8],
@@ -97,7 +102,7 @@ fn is_directive(name: &[u8]) -> bool {
 
 impl<'a> Lexer<'a> {
     /// The next directive and its text from the start on, or `None` at the end of the file.
-    pub fn next(&mut self) -> Result<Option<(&'a [u8], Directive<'a>)>, Syntax<'a>> {
+    pub fn next(&mut self) -> Result<Option<(&'a [u8], Item<'a>)>, Syntax<'a>> {
         loop {
             while let [byte, rest @ ..] = self.rest
                 && is_blank(*byte)
@@ -108,7 +113,10 @@ impl<'a> Lexer<'a> {
                 [] => return Ok(None),
                 [b'#', ..] => {
                     if let Some(found) = self.comment() {
-                        return Ok(Some((found, Directive::InComment(word(found)))));
+                        return Ok(Some((
+                            found,
+                            Item::Directive(Directive::InComment(word(found))),
+                        )));
                     }
                 }
                 // Between two lines, for instance `\` on a line of its own.
@@ -140,7 +148,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn directive(&mut self) -> Result<Directive<'a>, Syntax<'a>> {
+    fn directive(&mut self) -> Result<Item<'a>, Syntax<'a>> {
         let start = self.rest;
         let name = word(start);
         self.rest = &start[name.len()..];
@@ -150,44 +158,58 @@ impl<'a> Lexer<'a> {
             return syntax(start, "a directive was expected here");
         }
 
-        let directive = if is("SecRule") {
+        let item = if is("SecRule") {
             let targets = self.targets()?;
             let operator = self.argument("an operator")?;
-            Directive::Rule {
+            Item::Directive(Directive::Rule {
                 targets,
                 operator,
                 actions: self.rule_actions()?,
-            }
+            })
         } else if is("SecAction") {
-            Directive::Action(self.argument("a list of actions")?)
+            Item::Directive(Directive::Action(self.argument("a list of actions")?))
         } else if is("SecDefaultAction") {
-            Directive::DefaultAction(self.argument("a list of actions")?)
+            Item::Directive(Directive::DefaultAction(
+                self.argument("a list of actions")?,
+            ))
         } else if is("SecMarker") {
-            Directive::Marker(self.one_line("a name")?)
+            Item::Directive(Directive::Marker(self.one_line("a name")?))
         } else if is("SecComponentSignature") {
-            Directive::ComponentSignature(self.argument("a signature")?)
+            Item::Directive(Directive::ComponentSignature(self.argument("a signature")?))
         } else if is("SecUnicodeMapFile") {
             let file = self.one_line("a file name")?;
-            Directive::UnicodeMapFile(file, self.one_line("a code page")?)
+            Item::Directive(Directive::UnicodeMapFile(
+                file,
+                self.one_line("a code page")?,
+            ))
         } else if is("SecRuleEngine") {
-            self.mode()?
+            Item::Directive(self.mode()?)
         } else if is("Include") {
-            Directive::Include(self.one_line("a file name")?)
+            Item::Include(self.one_line("a file name")?)
         } else if is("SecRuleRemoveById") {
-            Directive::RemoveById(self.line()?)
+            Item::Directive(Directive::RemoveById(self.line()?))
         } else if is("SecRuleRemoveByTag") {
-            Directive::RemoveByTag(self.one_line("a tag")?)
+            Item::Directive(Directive::RemoveByTag(self.one_line("a tag")?))
         } else if is("SecRuleRemoveByMsg") {
-            Directive::RemoveByMsg(self.one_line("a message")?)
+            Item::Directive(Directive::RemoveByMsg(self.one_line("a message")?))
         } else if is("SecRuleUpdateTargetById") {
-            Directive::UpdateTargetById(self.one_line("a rule id")?, self.targets()?)
+            Item::Directive(Directive::UpdateTargetById(
+                self.one_line("a rule id")?,
+                self.targets()?,
+            ))
         } else if is("SecRuleUpdateTargetByTag") {
-            Directive::UpdateTargetByTag(self.one_line("a tag")?, self.targets()?)
+            Item::Directive(Directive::UpdateTargetByTag(
+                self.one_line("a tag")?,
+                self.targets()?,
+            ))
         } else if is("SecRuleUpdateTargetByMsg") {
-            Directive::UpdateTargetByMsg(self.one_line("a message")?, self.targets()?)
+            Item::Directive(Directive::UpdateTargetByMsg(
+                self.one_line("a message")?,
+                self.targets()?,
+            ))
         } else if is_directive(name) {
             self.line()?;
-            Directive::Other(name)
+            Item::Directive(Directive::Other(name))
         } else {
             return syntax(start, format!("unknown directive {}", show(name)));
         };
@@ -197,7 +219,7 @@ impl<'a> Lexer<'a> {
             [b'\n', rest @ ..] | [b'\r', b'\n', rest @ ..] => self.rest = rest,
             rest => return syntax(rest, "unexpected text after the directive"),
         }
-        Ok(directive)
+        Ok(item)
     }
 
     /// `On`, `Off` or `DetectionOnly`. As in 3.0.19 without quotes, and a comment can follow.
