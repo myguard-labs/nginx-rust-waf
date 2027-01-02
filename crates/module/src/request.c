@@ -13,6 +13,8 @@
 int64_t waf_seconds(void);
 ngx_uint_t waf_chunked(const ngx_http_request_t *r);
 ngx_str_t waf_variable(ngx_http_request_t *r, ngx_uint_t index);
+ngx_int_t waf_alert_empty(ngx_http_request_t *r, ngx_http_variable_value_t *value, uintptr_t data);
+void waf_alert_set(const ngx_http_request_t *r, ngx_uint_t index);
 void waf_body_for_put(ngx_http_request_t *r);
 const ngx_chain_t *waf_body(const ngx_http_request_t *r);
 ngx_uint_t waf_body_complete(const ngx_http_request_t *r);
@@ -34,6 +36,18 @@ ngx_str_t waf_variable(ngx_http_request_t *r, ngx_uint_t index) {
         text.data = value->data;
     }
     return text;
+}
+
+ngx_int_t waf_alert_empty(ngx_http_request_t *r, ngx_http_variable_value_t *value, uintptr_t data) {
+    (void)r;
+    (void)data;
+    *value = ngx_http_variable_null_value;
+    return NGX_OK;
+}
+
+/* A later alert replaces even an early read. The variable survives internal redirects. */
+void waf_alert_set(const ngx_http_request_t *r, ngx_uint_t index) {
+    r->variables[index] = ngx_http_variable_true_value;
 }
 
 /*

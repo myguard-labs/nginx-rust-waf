@@ -33,7 +33,9 @@ use crate::conf::{Location, Switch};
 use crate::event::{Line, is_body_error};
 use crate::fail::forced;
 use crate::limit;
-use crate::request::{waf_body_complete, waf_body_for_put, waf_chunked, waf_variable};
+use crate::request::{
+    waf_alert_set, waf_body_complete, waf_body_for_put, waf_chunked, waf_variable,
+};
 use crate::request_line::RequestLine;
 use crate::{Module, contained, in_pool};
 
@@ -242,6 +244,7 @@ impl Inspection {
         let rules = self.engine.program().rules();
         let uri = RequestLine::new(request.request_line.as_bytes()).target;
         let events = self.transaction.events();
+        let mut rule_alert = false;
         for event in &events[self.logged..] {
             // Such a rule has "nolog"; the engine reports it because of "multiMatch".
             let quiet = matches!(event, Event::Rule(message) if !message.log);
@@ -250,12 +253,17 @@ impl Inspection {
             }
             let line = Line { event, rules, uri };
             let keep = matches!(event, Event::Flag { .. });
+            rule_alert |= !keep;
             // SAFETY: the log of a live request.
             unsafe {
                 write(log_of(request), NGX_LOG_WARN, keep, format_args!("{line}"));
             }
         }
         self.logged = events.len();
+        if rule_alert && let Some(main) = Module::main_conf(request) {
+            // SAFETY: this live request has an indexed slot registered by postconfiguration.
+            unsafe { waf_alert_set(request, main.request_alert) };
+        }
     }
 }
 

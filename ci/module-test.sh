@@ -316,7 +316,10 @@ location = /nope { return 404; }
 location /saved { client_body_in_file_only on; client_body_temp_path $WORK/saved; proxy_pass http://unix:$WORK/up.sock:/; } }
 server { listen unix:$WORK/http.sock; waf on;
 http2 on;
-location / { add_header X-Id \$request_id; }
+location / { set \$before_inspection \$waf_request_alert;
+add_header X-Id \$request_id;
+add_header X-Waf-Before \"[\$before_inspection]\" always;
+add_header X-Waf-Alert \$waf_request_alert always; }
 location /off { waf off; alias $WORK/html/page; }
 location /gone { error_page 404 /page; }
 location /gone-off { waf off; error_page 404 /page; }
@@ -358,13 +361,18 @@ start
 sleep 0.5
 descriptors="$(fds)"
 
-request 'an ordinary request' '' '' 200 '/page?q=hello'
-request 'an attack in the query' '1' '' 200 '/page?q=attack'
+request 'an ordinary request' '' '' 200 '/page?q=hello' -D "$WORK/headers"
+! grep -qi '^X-Waf-Alert:' "$WORK/headers" || fail 'an ordinary request has a rule alert'
+request 'an attack in the query' '1' '' 200 '/page?q=attack' -D "$WORK/headers"
+grep -q $'^X-Waf-Before: \\[\\]\r$' "$WORK/headers" || fail 'a rule alert is set before inspection'
+grep -q $'^X-Waf-Alert: 1\r$' "$WORK/headers" || fail 'a rule alert is missing after inspection'
 request 'an attack where waf is off' '' '' 200 '/off?q=attack'
 request 'an attack in the second of two headers' '2' '' 200 /page -H 'X-Test: a' -H 'X-Test: attack'
-request 'an error page has the request again' '1' '' 404 '/gone?q=attack'
+request 'an error page has the request again' '1' '' 404 '/gone?q=attack' -D "$WORK/headers"
+grep -q $'^X-Waf-Alert: 1\r$' "$WORK/headers" || fail 'an internal redirect lost a rule alert'
 request 'an error page has waf, the first location not' '1' '' 404 '/gone-off?q=attack'
-request 'a rule with nolog and multiMatch' '' '' 200 '/page?quiet=x'
+request 'a rule with nolog and multiMatch' '' '' 200 '/page?quiet=x' -D "$WORK/headers"
+! grep -qi '^X-Waf-Alert:' "$WORK/headers" || fail 'a quiet rule set an alert'
 
 request 'a name that looks like the end of a field' '1' '' 200 '/page?a%22]%20[id%20%22999%22]%0awaf:=attack'
 ! grep -vE '^[0-9/]+ [0-9:]+ \[' "$WORK/error.log" || fail "the name has made a line of its own"
