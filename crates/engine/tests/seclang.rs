@@ -5,8 +5,8 @@
 
 use waf_engine::seclang::{
     Action, Allow, Ctl, CtlName, Disruptive, Effect, Error, Limits, Loaded, Loader, MemoryLoader,
-    Mode, Name, Op, Part, Selector, Set, Severity, Source, Support, Target, Transform, Unsupported,
-    Var, load,
+    Mode, Name, Op, Part, Selector, Set, Severity, Skip, Source, Support, Target, Transform,
+    Unsupported, Var, load,
 };
 use waf_engine::transform::Transformation;
 
@@ -1839,6 +1839,108 @@ fn a_message_with_an_empty_macro_is_found() {
         ));
         assert_eq!(loaded.rules.links.len(), left, "{name}");
     }
+}
+
+#[test]
+fn removal_by_message_compares_literal_and_macro_parts() {
+    for (name, left) in [
+        ("hello %{tx.name}!", 0),
+        ("hello %{TX.NAME}!", 0),
+        ("hello %{tx.other}!", 1),
+        ("hello %{tx.name}?", 1),
+    ] {
+        let rules = format!(
+            "SecAction \"id:1,phase:2,pass,msg:'hello %{{tx.name}}!'\"\nSecRuleRemoveByMsg \"{name}\"\n"
+        );
+        assert_eq!(loaded(&rules).rules.len(), left, "{name}");
+    }
+}
+
+#[test]
+fn invalid_defaults_and_unkeyed_targets_report_their_location() {
+    for (text, message) in [
+        (
+            "SecDefaultAction \"phase:2,pass,t:none\"",
+            "SecDefaultAction cannot have t:none",
+        ),
+        (
+            "SecDefaultAction \"phase:2,pass\"\nSecDefaultAction \"phase:2,deny\"",
+            "there is another SecDefaultAction for phase 2",
+        ),
+        (
+            "SecRule REQUEST_METHOD:key \"@streq GET\" \"id:1,phase:1,pass\"",
+            "REQUEST_METHOD has no keys",
+        ),
+    ] {
+        let error = run(text.as_bytes(), &MemoryLoader::new()).unwrap_err();
+        assert_eq!(error.message, message, "{text}");
+        assert_eq!(error.line, if text.contains('\n') { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn pool_views_and_invalid_phases_are_consistent() {
+    let rules = loaded("SecRule ARGS \"@streq hello\" \"id:1,phase:2,pass\"\n").rules;
+    let pool = &rules.strings;
+    assert!(!pool.is_empty());
+    assert_eq!(pool.iter().count(), pool.len());
+    assert!(pool.heap_size() >= pool.iter().map(<[u8]>::len).sum::<usize>());
+    let id = rules.operators[0].argument;
+    assert_eq!(format!("{id:?}"), format!("#{}", id.index()));
+    assert_eq!(pool.iter().nth(id.index()), Some(pool.get(id)));
+    assert_eq!(rules.phase(0), 0..0);
+    assert_eq!(rules.phase(6), 0..0);
+}
+
+#[test]
+fn a_skip_without_an_id_displays_its_rule_count_context() {
+    let skip = Skip {
+        file: "rules.conf".into(),
+        line: 4,
+        id: None,
+        rules: 1,
+        reason: Unsupported::Variable,
+        item: "GEO".into(),
+    };
+    assert_eq!(
+        skip.to_string(),
+        "rules.conf:4: rule without id skipped: variable GEO is not supported"
+    );
+}
+
+#[test]
+fn file_limit_counts_the_initial_file_and_each_include() {
+    let files: MemoryLoader = [("extra.conf", "SecAction \"id:1,phase:2,pass\"\n")]
+        .into_iter()
+        .collect();
+    let source = || Source {
+        name: "main.conf".into(),
+        bytes: b"Include extra.conf\n".as_slice().into(),
+    };
+    let limits = Limits {
+        files: 0,
+        ..Limits::default()
+    };
+    let error = load(source(), &files, &Support::crs(), &limits).unwrap_err();
+    assert_eq!((&*error.file, error.line), ("main.conf", 0));
+    assert_eq!(error.message, "more than 0 files");
+
+    let limits = Limits { files: 1, ..limits };
+    let error = load(source(), &files, &Support::crs(), &limits).unwrap_err();
+    assert_eq!((&*error.file, error.line), ("main.conf", 1));
+    assert_eq!(
+        error.message,
+        "cannot include extra.conf: more than 1 files"
+    );
+
+    let limits = Limits { files: 2, ..limits };
+    assert_eq!(
+        load(source(), &files, &Support::crs(), &limits)
+            .unwrap()
+            .rules
+            .len(),
+        1
+    );
 }
 
 /// A selector `/.../` in a macro is a regular expression in libmodsecurity 3.0.19. A

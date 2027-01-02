@@ -249,6 +249,24 @@ SecRule ARGS "@pmFromFile words.data " "id:2,phase:2,pass""#,
 }
 
 #[test]
+fn an_unsupported_address_file_operator_is_reported() {
+    let mut files = MemoryLoader::default();
+    files.insert("addresses.data", b"192.0.2.1\n".to_vec());
+    let mut support = Support::crs();
+    support.operators = Set::all();
+    let program = program_for(
+        r#"SecRule REMOTE_ADDR "@ipMatchFromFile addresses.data" "id:1,phase:1,pass""#,
+        &files,
+        &support,
+    );
+    let [refused] = program.refused() else {
+        panic!("{:?}", program.refused());
+    };
+    assert_eq!(&*refused.reason, "@ipMatchFromFile: unknown operator");
+    assert!(!program.runs(0));
+}
+
+#[test]
 fn pm_from_file_reads_each_file_that_its_argument_names() {
     let mut files = MemoryLoader::default();
     files.insert("one.data", b"alpha\n".to_vec());
