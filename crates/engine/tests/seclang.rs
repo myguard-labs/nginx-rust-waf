@@ -1892,3 +1892,56 @@ fn a_regular_expression_in_a_macro_is_not_supported() {
         assert_eq!(loaded.report.skips, [], "{written}");
     }
 }
+
+#[test]
+fn long_unknown_directive_diagnostics_are_bounded() {
+    for length in [79, 80, 81, 100] {
+        let name = "Z".repeat(length);
+        let error = run(format!("{name} value\n").as_bytes(), &MemoryLoader::new()).unwrap_err();
+        let suffix = if length > 80 { "..." } else { "" };
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "main.conf:1: unknown directive {}{suffix}",
+                "Z".repeat(length.min(80))
+            )
+        );
+    }
+}
+
+#[test]
+fn unsupported_diagnostics_explain_each_reason() {
+    use waf_engine::seclang::Skip;
+    for (reason, message) in [
+        (Unsupported::Selector, "selector example is not supported"),
+        (Unsupported::Ctl, "ctl:example is not supported"),
+        (
+            Unsupported::Collection,
+            "setvar on example is not supported",
+        ),
+        (Unsupported::Macro, "macro example is not supported"),
+        (Unsupported::OpenChain, "the chain has no last rule"),
+        (
+            Unsupported::InComment,
+            "example is part of the comment above it, which ends in a backslash",
+        ),
+        (Unsupported::NoSuchRule, "example matches no rule"),
+        (
+            Unsupported::IdRange,
+            "id range example only changes the targets of its first id, as in 3.0.19",
+        ),
+    ] {
+        let skip = Skip {
+            file: "rules.conf".into(),
+            line: 2,
+            id: Some(7),
+            rules: 1,
+            reason,
+            item: "example".into(),
+        };
+        assert_eq!(
+            skip.to_string(),
+            format!("rules.conf:2: rule 7 skipped: {message}")
+        );
+    }
+}

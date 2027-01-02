@@ -18,12 +18,15 @@
 # it is part of this repository or of the module. It needs jq, Valgrind and the headers of
 # OpenSSL, zlib and nghttp2. LEAK_LIMIT_SECONDS (900) is the limit for the whole test,
 # without the wait for another one with the same compiler.
+# LEAK_BUILD_DIR selects the testkit build and its lock. With LEAK_ALLOCATION_MODULE set
+# to a fault-enabled debug module, run only the existing allocation cases and their normal
+# module negative control; retain LLVM_PROFILE_FILE in nginx workers for coverage.
 set -euo pipefail
 
 [ "$#" -eq 3 ] || { echo "usage: $0 <nginx> <module.so> <crs directory>" >&2; exit 2; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD="$ROOT/.build/leak${WAF_CC:+-$WAF_CC}"
+BUILD="${LEAK_BUILD_DIR:-$ROOT/.build/leak${WAF_CC:+-$WAF_CC}}"
 mkdir -p "$BUILD"
 
 # A test that hangs ends here, with its nginx. One test at a time uses BUILD; the test and
@@ -43,6 +46,8 @@ fi
 NGINX="$(realpath -e -- "$1")"
 MODULE_SO="$(realpath -e -- "$2")"
 CRS="$(realpath -e -- "$3")"
+ALLOCATION_MODULE="${LEAK_ALLOCATION_MODULE:-}"
+[ -z "$ALLOCATION_MODULE" ] || ALLOCATION_MODULE="$(realpath -e -- "$ALLOCATION_MODULE")"
 : "${NGINX_BUILD_DIR:?the nginx build directory, as ci/run.sh sets it}"
 # shellcheck source=ci/tools/versions-env.sh
 source "$ROOT/ci/tools/versions-env.sh"
@@ -74,9 +79,12 @@ chmod 711 "$WORK"
 
 # conf <module.so>: one worker, so that the probe answers from the process under test.
 conf() {
+    local profile_env=
+    [ -z "$ALLOCATION_MODULE" ] || profile_env="env LLVM_PROFILE_FILE;"
     cat >"$CONF" <<CONF
 load_module $PROBE_SO;
 load_module $1;
+$profile_env
 worker_processes 1;
 pid $WORK/nginx.pid;
 error_log $WORK/error.log info;
@@ -253,22 +261,6 @@ broken_bodies() {
         "${CHUNKED}4\r\na=hi\r\n" "@$WORK/over"
 }
 
-echo "-- requests, with the CRS"
-printf 'Include %s/crs-setup.conf.example\nInclude %s/rules/*.conf\n' "$CRS" "$CRS" >"$RULES"
-conf "$MODULE_SO"
-start
-mixed 1
-seen 'the module inspects' 'waf: rule matched [id "941'
-: >"$WORK/error.log"
-run_cases "$WORK/prober.log" || fail "a request left something behind: $(cat "$WORK/prober.log")"
-seen 'the large body' 'a client request body is buffered to a temporary file'
-seen 'the attacks of the cases' 'waf: rule matched [id "941'
-grep -E '^(not )?ok' "$WORK/prober.log"
-
-echo "-- bodies that are aborted or refused"
-broken_bodies
-echo "ok: aborted, broken and too large bodies free their connection and leave nothing"
-
 # The allocations of ours that a request can see fail: the mark in its pool, the state that
 # waits for the body, and the copy of a body that is in a file.
 failed() { # <name> <point> <text in the error log> <curl option>...
@@ -291,26 +283,53 @@ failures() {
         'waf: the body is not inspected: no memory for a copy of it' -H 'Expect:' --data-binary "@$WORK/large"
 }
 
+allocation_checks() {
+    local status=0
+    conf "$1"
+    start
+    failures
+    stop_nginx
+    echo "ok: each failed allocation lets the request pass, with a log line, and leaves nothing"
+    # A module without the feature makes nothing fail, and the test must see that.
+    conf "$MODULE_SO"
+    start
+    (failures) >"$WORK/red.log" 2>&1 || status=$?
+    if [ "$status" -ne 1 ] || ! grep -qF 'no "waf: not inspected: no memory"' "$WORK/red.log"; then
+        fail "the failure cases passed without forced failures: $(cat "$WORK/red.log")"
+    fi
+    echo "ok: without the feature those cases fail"
+}
+
+printf 'Include %s/crs-setup.conf.example\nInclude %s/rules/*.conf\n' "$CRS" "$CRS" >"$RULES"
+if [ -n "$ALLOCATION_MODULE" ]; then
+    echo "-- failed allocations (coverage)"
+    allocation_checks "$ALLOCATION_MODULE"
+    stop_nginx
+    exit 0
+fi
+
+echo "-- requests, with the CRS"
+conf "$MODULE_SO"
+start
+mixed 1
+seen 'the module inspects' 'waf: rule matched [id "941'
+: >"$WORK/error.log"
+run_cases "$WORK/prober.log" || fail "a request left something behind: $(cat "$WORK/prober.log")"
+seen 'the large body' 'a client request body is buffered to a temporary file'
+seen 'the attacks of the cases' 'waf: rule matched [id "941'
+grep -E '^(not )?ok' "$WORK/prober.log"
+
+echo "-- bodies that are aborted or refused"
+broken_bodies
+echo "ok: aborted, broken and too large bodies free their connection and leave nothing"
+
 echo "-- failed allocations"
 stop_nginx
 FAILING="$ROOT/target/leak-failure${WAF_CC:+-$WAF_CC}"
 CARGO_TARGET_DIR="$FAILING" cargo build --manifest-path "$ROOT/Cargo.toml" --locked \
     --package waf-module --features test-alloc-failure >"$BUILD/failure-build.log" 2>&1 ||
     fail "the module did not build: $(tail -n30 "$BUILD/failure-build.log")"
-conf "$FAILING/debug/libngx_http_waf_module.so"
-start
-failures
-stop_nginx
-echo "ok: each failed allocation lets the request pass, with a log line, and leaves nothing"
-# A module without the feature makes nothing fail, and the test must see that.
-conf "$MODULE_SO"
-start
-status=0
-(failures) >"$WORK/red.log" 2>&1 || status=$?
-if [ "$status" -ne 1 ] || ! grep -qF 'no "waf: not inspected: no memory"' "$WORK/red.log"; then
-    fail "the failure cases passed without forced failures: $(cat "$WORK/red.log")"
-fi
-echo "ok: without the feature those cases fail"
+allocation_checks "$FAILING/debug/libngx_http_waf_module.so"
 # Also with debug assertions, which a release profile can turn on.
 for assertions in false true; do
     if CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=$assertions cargo check \

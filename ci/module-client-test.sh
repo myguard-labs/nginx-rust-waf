@@ -37,7 +37,7 @@ MATCHING="$(positive_decimal SOAK_MATCHING "${SOAK_MATCHING:-60}")"
 STALL="$(positive_decimal SOAK_STALL_SECONDS "${SOAK_STALL_SECONDS:-10}")"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD="$ROOT/.build/client${WAF_CC:+-$WAF_CC}"
+BUILD="${CLIENT_BUILD_DIR:-$ROOT/.build/client${WAF_CC:+-$WAF_CC}}"
 mkdir -p "$BUILD"
 
 # A test that hangs ends here, with its nginx. One test at a time uses BUILD.
@@ -112,6 +112,7 @@ chmod 644 "$WORK/client.conf" "$WORK/soak.conf"
 cat >"$CONF" <<CONF
 load_module $PROBE_SO;
 load_module $MODULE_SO;
+env LLVM_PROFILE_FILE;
 worker_processes 1;
 pid $WORK/nginx.pid;
 error_log $WORK/error.log info;

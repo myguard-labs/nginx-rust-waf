@@ -39,6 +39,7 @@ done >"$WORK/rules.conf"
 start() {
     cat >"$WORK/nginx.conf" <<CONF
 load_module $MODULE_SO;
+env LLVM_PROFILE_FILE;
 worker_processes 1;
 pid $WORK/nginx.pid;
 error_log $WORK/error.log ${2:-$1};
