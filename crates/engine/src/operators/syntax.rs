@@ -661,6 +661,35 @@ mod tests {
         assert!(possessive.contains("never gives back"), "{possessive}");
     }
 
+    #[test]
+    fn named_ascii_classes_match_ascii_byte_boundaries() {
+        use regex::bytes::Regex;
+
+        for (name, yes, no) in [
+            ("ascii", &[0x00, 0x7f][..], &[0x80, 0xff][..]),
+            ("blank", &b" \t"[..], &[0x00, b'\n', 0x80][..]),
+            ("cntrl", &[0x00, 0x1f, 0x7f][..], &[b' ', 0x80][..]),
+            ("digit", &b"09"[..], &[b'/', b':', 0x80][..]),
+            ("graph", &b"!~"[..], &[0x00, b' ', 0x7f, 0x80][..]),
+            ("upper", &b"AZ"[..], &[b'@', b'[', b'a', 0x80][..]),
+            ("print", &b" ~"[..], &[0x1f, 0x7f, 0x80][..]),
+            ("punct", &b"!~"[..], &[b' ', b'0', b'A', b'a', 0x80][..]),
+        ] {
+            let pattern = format!("[[:{name}:]]");
+            let translated = text(&pattern).expect("class translates").0;
+            let regex = Regex::new(&translated).expect("translated class compiles");
+            for &byte in yes {
+                assert!(regex.is_match(&[byte]), "{name} should include {byte:#04x}");
+            }
+            for &byte in no {
+                assert!(
+                    !regex.is_match(&[byte]),
+                    "{name} should exclude {byte:#04x}"
+                );
+            }
+        }
+    }
+
     /// A "{" that starts no repeat count is not searched for its "}" to the end.
     #[test]
     fn many_braces_take_linear_time() {
