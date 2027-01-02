@@ -395,3 +395,25 @@ fn named_html_entities_and_unknown_names() {
         );
     }
 }
+
+#[test]
+fn coverage_transform_boundaries_and_map_debug() {
+    use waf_engine::transform::UnicodeMap;
+
+    for (input, expected) in [
+        (&b"&shy;"[..], &b"\xad"[..]),
+        (&b"&shyword"[..], &b"\xadword"[..]),
+        (&b"&sh"[..], &b"&sh"[..]),
+    ] {
+        assert_eq!(&*T::HtmlEntityDecode.apply(input), expected);
+    }
+    assert_eq!(&*T::Utf8ToUnicode.apply(b"\xf4\x8f\xbf\xbf"), b"%u10ffff");
+    assert_eq!(
+        &*T::Utf8ToUnicode.apply(b"\xf4\x90\x80\x80"),
+        b"\xf4\x90\x80\x80"
+    );
+    assert_eq!(&*T::Base64Decode.apply(b"QUJDREVG"), b"ABCDEF");
+    assert_eq!(&*T::Base64Decode.apply(b"QUJD!REVG"), b"ABCDEF");
+    let map = UnicodeMap::parse(b"123 0041:42 0042:43", 123).unwrap();
+    assert_eq!(format!("{map:?}"), "UnicodeMap(6 entries)");
+}

@@ -75,6 +75,50 @@ fn leading_int_reads_as_eq_does() {
     }
 }
 
+#[test]
+fn coverage_operator_checks_the_address_length_limit() {
+    let address = b"2001:0db8:0000:0000:0000:0000:192.168.100.100";
+    assert_eq!(address.len(), 45);
+    let operator = compile("ipMatch", address, &[]);
+    assert!(operator.call(address, None).matched);
+    let mut overlong = address.to_vec();
+    overlong.push(b' ');
+    assert!(!operator.call(&overlong, None).matched);
+}
+
+#[test]
+fn coverage_operator_reports_rewrites_only_for_patterns() {
+    let plain = compile("streq", b"a{", &[]);
+    assert!(plain.call(b"a{", None).matched);
+    assert_eq!(plain.rewrites(), 0);
+    let pattern = compile("rx", b"a{", &[]);
+    assert!(pattern.call(b"a{", None).matched);
+    assert_eq!(pattern.rewrites(), 1);
+}
+
+#[test]
+fn coverage_operator_preserves_pattern_parse_diagnostics() {
+    assert!(Operator::compile("rx", b"(a)", &[], Options::default()).is_ok());
+    let error = Operator::compile("rx", b"(a", &[], Options::default()).unwrap_err();
+    assert_eq!(error.to_string(), "pattern: unclosed group");
+}
+
+#[test]
+fn coverage_operator_preserves_grouped_captures() {
+    let operator = compile("rx", b"(red)( blue)?", &[]);
+    let mut captures = Captures::new();
+    let value = b"a red blue";
+    assert!(operator.call(value, Some(&mut captures)).matched);
+    assert_eq!(captures.len(), 3);
+    assert_eq!(captures.part(0), Some(Captured::Value(2..10)));
+    assert_eq!(captures.part(1), Some(Captured::Value(2..5)));
+    assert_eq!(captures.part(2), Some(Captured::Value(5..10)));
+    assert!(operator.call(b"red", Some(&mut captures)).matched);
+    assert_eq!(captures.part(2), None);
+    assert!(!operator.call(b"blue", Some(&mut captures)).matched);
+    assert!(captures.is_empty());
+}
+
 /// Key pattern, key, and whether 3.0.19 selects the key with `REQUEST_HEADERS:/re/`
 /// and leaves it out with `!REQUEST_HEADERS:/re/`.
 const KEYS: &[(&[u8], &[u8], bool)] = &[

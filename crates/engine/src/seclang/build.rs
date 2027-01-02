@@ -164,8 +164,10 @@ struct Settings<'f> {
     id: Option<u64>,
     phase: Option<u8>,
     chain: bool,
-    /// The disruptive actions without `block`. Of a rule only the last one counts.
-    disruptive: Vec<Effect>,
+    /// The actions a default can pass on to `block`, in order.
+    disruptive: Vec<Disruptive>,
+    /// Of a rule only the last disruptive action counts. It can also be `proxy`.
+    last_disruptive: Option<Effect>,
     /// The length of `Builder::effects` at every `block`: its place among the effects.
     blocks: Vec<usize>,
     log: Option<bool>,
@@ -182,6 +184,13 @@ struct Settings<'f> {
     transforms: Vec<Transform>,
     tags: Vec<Id<Text>>,
     skip_after: Option<&'f [u8]>,
+}
+
+impl Settings<'_> {
+    fn disrupt(&mut self, action: Disruptive) {
+        self.disruptive.push(action);
+        self.last_disruptive = Some(Effect::Disrupt(action));
+    }
 }
 
 pub(crate) struct Builder<'f, 'l> {
@@ -428,7 +437,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
 
         let mut open = match self.open.take() {
             Some(open) => {
-                if !settings.disruptive.is_empty() {
+                if settings.last_disruptive.is_some() {
                     return Err(files.error(
                         place,
                         "only the first rule of a chain can have a disruptive action",
@@ -683,7 +692,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             }
             self.effects.extend(&own[done..]);
         }
-        let last = settings.disruptive.last().copied().map(DraftEffect::Ready);
+        let last = settings.last_disruptive.map(DraftEffect::Ready);
         self.effects.extend(last);
         Ok(start..self.effects.len())
     }
@@ -965,6 +974,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             phase: None,
             chain: false,
             disruptive: Vec::new(),
+            last_disruptive: None,
             blocks: Vec::new(),
             log: None,
             audit_log: None,
@@ -1067,9 +1077,9 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             // They only say how good the rule is.
             Action::Accuracy | Action::Maturity => {}
             Action::Block => to.blocks.push(self.effects.len()),
-            Action::Deny => to.disruptive.push(Effect::Disrupt(Disruptive::Deny)),
-            Action::Drop => to.disruptive.push(Effect::Disrupt(Disruptive::Drop)),
-            Action::Pass => to.disruptive.push(Effect::Disrupt(Disruptive::Pass)),
+            Action::Deny => to.disrupt(Disruptive::Deny),
+            Action::Drop => to.disrupt(Disruptive::Drop),
+            Action::Pass => to.disrupt(Disruptive::Pass),
             Action::Allow => {
                 let allow = match raw.value.map(<[u8]>::to_ascii_lowercase).as_deref() {
                     None => Allow::All,
@@ -1077,16 +1087,14 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
                     Some(b"phase") => Allow::Phase,
                     Some(_) => return wrong("a value for allow, which takes phase or request"),
                 };
-                to.disruptive
-                    .push(Effect::Disrupt(Disruptive::Allow(allow)));
+                to.disrupt(Disruptive::Allow(allow));
             }
             Action::Redirect if value(raw).is_empty() => return wrong("an address"),
             Action::Redirect | Action::Proxy => match self.text(value(raw)) {
                 Ok(value) if action == Action::Redirect => {
-                    to.disruptive
-                        .push(Effect::Disrupt(Disruptive::Redirect(value)));
+                    to.disrupt(Disruptive::Redirect(value));
                 }
-                Ok(value) => to.disruptive.push(Effect::Other { action, value }),
+                Ok(value) => to.last_disruptive = Some(Effect::Other { action, value }),
                 Err(problem) => return Ok(Err(problem)),
             },
             _ => match self.text(value(raw)) {
@@ -1300,15 +1308,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
             self.skip(place, None, 0, reason, item);
         }
 
-        let disruptive = settings
-            .disruptive
-            .iter()
-            .filter_map(|effect| match *effect {
-                Effect::Disrupt(action) => Some(action),
-                _ => None,
-            });
-        let disruptive: Vec<_> = disruptive.collect();
-        if disruptive.is_empty() {
+        if settings.disruptive.is_empty() {
             return syntax(
                 list,
                 "SecDefaultAction needs a disruptive action, such as pass",
@@ -1324,7 +1324,7 @@ impl<'f, 'l: 'f> Builder<'f, 'l> {
         }
         *defaults = Defaults {
             set: true,
-            disruptive,
+            disruptive: settings.disruptive,
             status,
             log: settings.log,
             audit_log: settings.audit_log,
