@@ -26,10 +26,10 @@ def owned_source(original, reported_root):
                  ("/crates/engine/", "/crates/module/") if marker in normalized), None)
 
 
-def read_lcov(path, reported_root=None):
+def parse_lcov(data, reported_root=None):
     files = collections.defaultdict(dict)
     current = None
-    for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
+    for line in data.decode("utf-8").splitlines():
         if line.startswith("SF:"):
             current = owned_source(line[3:], reported_root)
         elif current and line.startswith("DA:"):
@@ -45,9 +45,9 @@ def read_lcov(path, reported_root=None):
                    for crate in ("engine", "module")) and name.endswith(".rs")}
 
 
-def source_inventory(path, reported_root):
+def source_inventory(data, reported_root):
     inventory = []
-    for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
+    for line in data.decode("utf-8").splitlines():
         if not line.startswith("SF:"):
             continue
         original = line[3:]
@@ -97,12 +97,14 @@ def excluded_lines(source, helper):
 
 def read_profiles(parser, specs, reported_root):
     profiles = {}
+    inputs = {}
     for profile in specs:
         name, sep, path = profile.partition("=")
         if not sep or not name or not path or name in profiles:
             parser.error("profiles must have unique NAME=LCOV values")
-        profiles[name] = read_lcov(path, reported_root)
-    return profiles
+        inputs[name] = pathlib.Path(path).read_bytes()
+        profiles[name] = parse_lcov(inputs[name], reported_root)
+    return profiles, inputs
 
 
 def classify(files, source_root, helper, profiles):
@@ -169,12 +171,27 @@ def write_summary(crate, files, scopes, output, scoped):
         "\n".join(result) + "\n", encoding="utf-8")
 
 
-def write_attribution(args, files, profiles, scopes, reported_root):
+def write_attribution(args, files, profiles, scopes, inputs):
+    reported_root, combined_input, profile_inputs = inputs
     exclusions, mixed, unresolved_profile = scopes
     report = {"schema": 1, "raw_combined": files, "raw_profiles": profiles,
+              "input_sha256": {
+                  "combined": hashlib.sha256(combined_input).hexdigest(),
+                  "profiles": {name: hashlib.sha256(data).hexdigest()
+                               for name, data in profile_inputs.items()}},
+              "profile_source_inventory": {
+                  name: source_inventory(data, reported_root)
+                  for name, data in profile_inputs.items()},
+              "counter_sources": {
+                  name: {n: sorted(profile for profile, counters in profiles.items()
+                                   if counters.get(name, {}).get(n, 0) > 0)
+                         for n in counts}
+                  for name, counts in files.items()},
+              "counter_sources_note": ("Named profiles with positive physical-line counters; "
+                                       "not evidence of a particular expression or producer."),
               "excluded": exclusions, "unresolved_mixed": mixed,
               "unresolved_profile": unresolved_profile,
-              "combined_source_inventory": source_inventory(args.lcov, reported_root),
+              "combined_source_inventory": source_inventory(combined_input, reported_root),
               "source_sha256": {
                   name: hashlib.sha256((args.source_root / name).read_bytes()).hexdigest()
                   for name in files},
@@ -200,13 +217,15 @@ def main():
     if args.source_root:
         args.source_root = args.source_root.resolve()
     reported_root = args.reported_root or args.source_root
-    files = read_lcov(args.lcov, reported_root)
-    profiles = read_profiles(parser, args.profile, reported_root)
+    combined_input = pathlib.Path(args.lcov).read_bytes()
+    files = parse_lcov(combined_input, reported_root)
+    profiles, profile_inputs = read_profiles(parser, args.profile, reported_root)
     scopes = classify(files, args.source_root, args.scope_helper, profiles)
     for crate in ("engine", "module"):
         write_summary(crate, files, scopes, args.output, args.scope_helper)
     if args.scope_helper:
-        write_attribution(args, files, profiles, scopes, reported_root)
+        write_attribution(args, files, profiles, scopes,
+                          (reported_root, combined_input, profile_inputs))
 
 
 if __name__ == "__main__":
