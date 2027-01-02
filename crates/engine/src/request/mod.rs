@@ -34,7 +34,7 @@ use std::slice;
 
 use memchr::memchr2_iter;
 
-use crate::body::{self, Bytes, File, Processor, Sink, form};
+use crate::body::{Bytes, Processor, form};
 use crate::seclang::{Id, Key, Var};
 
 mod names;
@@ -455,7 +455,7 @@ impl Request {
             request: self,
         });
         // The error is about arguments over the limit; there is a flag for that.
-        let _ = form::parse(query, limit, &mut arguments);
+        let _ = form::parse_form(query, limit, &mut arguments);
         drop(arguments);
         self.query_end = self.entries.len();
     }
@@ -590,23 +590,17 @@ impl Drop for Arguments<'_, '_> {
 /// Takes what the form parser finds in the query: only arguments and two flags.
 struct Query<'r, 'b>(Arguments<'r, 'b>);
 
-impl<'b> Sink<'b> for Query<'_, 'b> {
+impl<'b> form::FormSink<'b> for Query<'_, 'b> {
     fn argument(&mut self, name: Bytes<'b, '_>, value: Bytes<'b, '_>) {
         self.0.add(name, value);
     }
 
-    fn file(&mut self, _: File<'b, '_>) {}
+    fn bad_escape(&mut self) {
+        self.0.request.set(Flag::UrlEncoded);
+    }
 
-    fn filename(&mut self, _: Bytes<'b, '_>, _: Bytes<'b, '_>) {}
-
-    fn part_header(&mut self, _: Bytes<'b, '_>, _: Bytes<'b, '_>) {}
-
-    fn flag(&mut self, flag: body::Flag) {
-        match flag {
-            body::Flag::UrlEncoded => self.0.request.set(Flag::UrlEncoded),
-            body::Flag::ArgumentsLimit => self.0.request.set(Flag::ArgumentsLimit),
-            _ => {}
-        }
+    fn arguments_limit(&mut self) {
+        self.0.request.set(Flag::ArgumentsLimit);
     }
 }
 

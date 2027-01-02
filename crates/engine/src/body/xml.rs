@@ -552,7 +552,7 @@ impl<'i, 'l> Document<'i, 'l> {
                 Event::GeneralRef(_) if depth > 0 => {
                     let external = doctype == Some(Doctype::External);
                     if let Some(c) = reference(raw, external)? {
-                        values.decoded(c.encode_utf8(&mut [0; 4]))?;
+                        values.join(c.encode_utf8(&mut [0; 4]).as_bytes())?;
                     }
                 }
                 Event::Comment(_) => {}
@@ -622,7 +622,7 @@ impl<'b, 'i> Values<'b, 'i> {
         rest = &rest[..end.unwrap_or(rest.len())];
         while let Some(at) = memchr(b'\r', rest) {
             self.run(&rest[..at])?;
-            self.decoded("\n")?;
+            self.join(b"\n")?;
             rest = &rest[at + 1..];
             rest = rest.strip_prefix(b"\n").unwrap_or(rest);
         }
@@ -647,13 +647,6 @@ impl<'b, 'i> Values<'b, 'i> {
             return Ok(());
         }
         self.join(run)
-    }
-
-    fn decoded(&mut self, text: &str) -> Result<(), Refused> {
-        if text.is_empty() {
-            return Ok(());
-        }
-        self.join(text.as_bytes())
     }
 
     /// Adds bytes to the joined text. What does not fit is left out. The cut can be

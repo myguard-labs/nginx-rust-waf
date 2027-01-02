@@ -70,9 +70,8 @@ pub fn find<'h>(header: &'h [u8], flags: &mut Flags) -> Result<&'h [u8], Malform
     } else if value.starts_with(b"\"") || value.ends_with(b"\"") {
         return Err("Invalid boundary in C-T (quote).");
     }
-    if self::keys(boundary) != 0 {
-        return Err("Invalid boundary in C-T (content).");
-    }
+    // A second `boundary` before an `=` in the value was already counted
+    // in the whole header above.
     // Some clients add a charset after it.
     if !allowed(boundary) {
         let end = boundary.iter().position(|&b| b == b';');

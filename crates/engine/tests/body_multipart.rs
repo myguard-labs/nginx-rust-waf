@@ -247,6 +247,78 @@ fn refused(content_type: &str, body: &str, why: &str, flags: &[Flag]) {
 }
 
 #[test]
+fn missing_boundary_parameters_have_distinct_diagnostics() {
+    for (header, why) in [
+        ("", "Content-Type header not available."),
+        (
+            "multipart/form-data; boundary",
+            "Invalid boundary in C-T (malformed).",
+        ),
+        (
+            "multipart/form-data; boundary=one; boundary=two",
+            "Multiple boundary parameters in C-T.",
+        ),
+    ] {
+        refused(header, "", why, &[MultipartStrict]);
+    }
+}
+
+#[test]
+fn boundary_line_typos_are_reported() {
+    refused(
+        CT,
+        "preamble\r\n-- XyZ\r\n",
+        "Invalid boundary (whitespace).",
+        &[MultipartStrict, Flag::DataBefore],
+    );
+    refused(
+        "multipart/form-data; boundary=\"XyZ\"",
+        "--\"XyZ\"\r\n",
+        "Invalid boundary (quotes).",
+        &[MultipartStrict, Flag::BoundaryQuoted],
+    );
+}
+
+#[test]
+fn a_part_header_line_needs_a_colon() {
+    for (line, flag) in [("--XyZ--", None), ("---", Some(Flag::UnmatchedBoundary))] {
+        let body = format!("--XyZ\r\n{line}\r\n");
+        let mut flags = vec![MultipartStrict, InvalidPart];
+        flags.extend(flag);
+        refused(CT, &body, "Invalid part header (colon missing).", &flags);
+    }
+}
+
+#[test]
+fn a_delimiter_mentioned_in_a_header_stays_in_the_header() {
+    let body = part(&format!("{CD}\r\nX-Notes: --XyZ"), "notes") + END;
+    let (seen, result) = run(CT, &body, &open());
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        seen.flags,
+        [MultipartStrict, InvalidPart, Flag::UnmatchedBoundaryInPart]
+    );
+    assert_eq!(values(&seen), [(b"a".as_slice(), b"notes".as_slice())]);
+    assert_eq!(
+        seen.headers.last(),
+        Some(&((b"a".to_vec(), true), (b"X-Notes: --XyZ".to_vec(), true)))
+    );
+}
+
+#[test]
+fn a_final_delimiter_at_eof_can_leave_a_part_unnamed() {
+    let body = "--XyZ\r\nX-Notes: draft\r\nX-Page: 1\r\n--XyZ--";
+    let (seen, result) = run(CT, body, &open());
+    assert_eq!(result, Ok(()));
+    assert_eq!(seen.flags, [MultipartStrict, InvalidPart]);
+    assert_eq!((seen.arguments, seen.files), (vec![], vec![]));
+    assert_eq!(
+        seen.headers,
+        [((vec![], false), (b"X-Notes: draft".to_vec(), true))]
+    );
+}
+
+#[test]
 fn incomplete_disposition_parameters_are_refused() {
     for (suffix, why) in [
         ("; filename", "parameter has no value."),
@@ -257,6 +329,48 @@ fn incomplete_disposition_parameters_are_refused() {
         let message = format!("Invalid Content-Disposition header: {why}");
         refused(CT, &body, &message, &[MultipartStrict, InvalidPart]);
     }
+    let body = part(&format!("{CD};  "), "notes") + END;
+    refused(
+        CT,
+        &body,
+        "Invalid Content-Disposition header: missing parameter after ';'.",
+        &[MultipartStrict, InvalidQuoting, InvalidPart],
+    );
+}
+
+#[test]
+fn unusual_form_field_names_are_kept() {
+    for (parameter, name, flags) in [
+        (
+            "name=first*",
+            "first*",
+            &[MultipartStrict, InvalidQuoting][..],
+        ),
+        (
+            "name=\"=?UTF-8?Q?ca\x66=C3=A9?=\"",
+            "=?UTF-8?Q?ca\x66=C3=A9?=",
+            &[MultipartStrict, InvalidQuoting],
+        ),
+        (r#"name="=?UTF-8?X?notes?=""#, "=?UTF-8?X?notes?=", &[]),
+        (r#"name="?= note =?""#, "?= note =?", &[]),
+    ] {
+        let body = part(
+            &format!("Content-Disposition: form-data; {parameter}"),
+            "notes",
+        ) + END;
+        read(parameter, CT, &body, flags, &[(name, "notes")]);
+    }
+}
+
+#[test]
+fn whitespace_around_the_field_name_equals_is_reported() {
+    let body = part("Content-Disposition: form-data; name =a", "notes") + END;
+    refused(
+        CT,
+        &body,
+        "Invalid Content-Disposition header (name).",
+        &[MultipartStrict, InvalidPart],
+    );
 }
 
 #[test]
@@ -306,6 +420,57 @@ fn an_extended_file_name_decodes_ordinary_utf8_text() {
     );
     assert_eq!(seen.flags, [Flag::FilenameMismatch]);
     assert_eq!(seen.files[0].content, b"notes");
+}
+
+#[test]
+fn extended_file_name_syntax_errors_have_distinct_diagnostics() {
+    for (extended, why) in [
+        ("UTF-8'en", "invalid language or closing quote not found."),
+        ("UTF-8''notes'", "invalid character."),
+    ] {
+        let body = part(&format!("{CD}; filename*={extended}"), "notes") + END;
+        let message = format!("Invalid Content-Disposition header: filename*: {why}");
+        refused(
+            CT,
+            &body,
+            &message,
+            &[MultipartStrict, InvalidQuoting, InvalidPart],
+        );
+    }
+}
+
+#[test]
+fn unsupported_file_names_are_reported_with_the_file() {
+    for (parameter, filename, star) in [
+        ("filename=\"notes\t.txt\"", &b"notes\t.txt"[..], None),
+        (
+            "filename=notes.txt; filename*=unknown''notes.txt",
+            &b"notes.txt"[..],
+            None,
+        ),
+        (
+            "filename=notes.txt; filename*=US-ASCII''notes-%E9.txt",
+            &b"notes.txt"[..],
+            Some(&b"notes-\xe9.txt"[..]),
+        ),
+    ] {
+        let body = part(&format!("{CD}; {parameter}"), "draft") + END;
+        let (seen, result) = run(CT, &body, &open());
+        assert_eq!(result, Ok(()), "{parameter}");
+        let mut flags = vec![MultipartStrict, InvalidPart];
+        flags.extend(star.map(|_| Flag::FilenameMismatch));
+        assert_eq!(seen.flags, flags, "{parameter}");
+        let [file] = &seen.files[..] else {
+            panic!("expected one file for {parameter}: {:?}", seen.files);
+        };
+        assert_eq!(file.filename.0, filename, "{parameter}");
+        assert_eq!(
+            file.star.as_ref().map(|name| name.0.as_slice()),
+            star,
+            "{parameter}"
+        );
+        assert_eq!(file.content, b"draft", "{parameter}");
+    }
 }
 
 #[test]
