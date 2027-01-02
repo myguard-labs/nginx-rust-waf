@@ -286,7 +286,11 @@ failures() {
 allocation_checks() {
     local status=0
     conf "$1"
-    start
+    if [ -n "${WAF_FAULT_LLVM_PROFILE_FILE:-}" ]; then
+        LLVM_PROFILE_FILE="$WAF_FAULT_LLVM_PROFILE_FILE" start
+    else
+        start
+    fi
     failures
     stop_nginx
     echo "ok: each failed allocation lets the request pass, with a log line, and leaves nothing"

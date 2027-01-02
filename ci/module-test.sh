@@ -571,7 +571,11 @@ use_module() { # <module.so>
     sed -i "s|^load_module .*|load_module $1;|" "$CONF"
 }
 use_module "$PANIC_SO"
-start
+if [ -n "${WAF_FAULT_LLVM_PROFILE_FILE:-}" ]; then
+    LLVM_PROFILE_FILE="$WAF_FAULT_LLVM_PROFILE_FILE" start
+else
+    start
+fi
 request 'a panic' '' 'not inspected: internal error, see the message on stderr' 200 '/panic?q=attack'
 request 'the request after a panic' '1' '' 200 '/page?q=attack'
 request 'a panic after the body was read' '2' 'not inspected: internal error, see the message on stderr' 200 \
