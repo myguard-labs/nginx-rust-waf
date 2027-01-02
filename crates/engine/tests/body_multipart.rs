@@ -176,6 +176,23 @@ fn both_file_names_are_given_when_they_differ() {
 }
 
 #[test]
+fn equal_decoded_file_names_do_not_flag_a_mismatch() {
+    let header = format!("{CD}; filename=notes.txt; filename*=UTF-8''notes%2Etxt");
+    let body = part(&header, "data") + END;
+    let (seen, result) = run(CT, &body, &open());
+    assert_eq!(result, Ok(()));
+    assert_eq!(seen.flags, []);
+    assert_eq!(seen.filenames, [(b"notes.txt".to_vec(), false)]);
+    let [file] = &seen.files[..] else {
+        panic!("one file: {:?}", seen.files)
+    };
+    assert_eq!(file.filename, (b"notes.txt".to_vec(), true));
+    assert_eq!(file.star, None);
+    assert_eq!(file.content, b"data");
+    assert_eq!(seen.arguments, []);
+}
+
+#[test]
 fn a_nested_multipart_is_an_invalid_part() {
     let header = format!("{CD}\r\nContent-Type: multipart/mixed; boundary=in");
     let body = part(&header, "--in\r\n\r\nx\r\n--in--") + END;
