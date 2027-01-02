@@ -67,7 +67,7 @@ $1
 # line <text>: where it is in nginx.conf.
 line() {
     local found
-    found="$(grep -nF -- "$1" "$CONF")" || fail "no \"$1\" in nginx.conf"
+    found="$(grep -anF -- "$1" "$CONF")" || fail "no \"$1\" in nginx.conf"
     echo "${found%%:*}"
 }
 
@@ -89,6 +89,11 @@ echo "$good" >"$RULES"
 server 'waf on; waf_rules_file rules.conf;'
 want 'a file next to nginx.conf' 0
 ! grep -q waf: <<<"$output" || fail "a message about good rules: $output"
+
+# nginx accepts a byte sequence in the directive that is not a UTF-8 path.
+server $'waf_rules_file "bad-\xff.conf";'
+want 'a non-UTF-8 rules path' 1 \
+    "\[emerg\] .*waf: the path of the rules file is not valid UTF-8 in $CONF:$(line waf_rules_file)\$"
 
 # With "waf off": the error of a file must not depend on "waf on" without rules.
 server "waf off;
