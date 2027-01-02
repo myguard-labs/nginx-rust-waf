@@ -152,7 +152,7 @@ fn an_incomplete_character_before_a_patched_character_keeps_the_prefix() {
 
 #[test]
 fn non_ascii_text_without_combining_marks_stays_as_decoded() {
-    let seen = read(declared("CP1258", b"<a>caf\xe9</a>"));
+    let seen = read(declared("CP1258", b"<a>ca\x66\xe9</a>"));
     assert_eq!(seen.error, None);
     assert_eq!(seen.flags, []);
     assert_eq!(seen.text, Some(built("café")));

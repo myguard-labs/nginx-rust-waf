@@ -347,8 +347,8 @@ fn unusual_form_field_names_are_kept() {
             &[MultipartStrict, InvalidQuoting][..],
         ),
         (
-            r#"name="=?UTF-8?Q?caf=C3=A9?=""#,
-            "=?UTF-8?Q?caf=C3=A9?=",
+            "name=\"=?UTF-8?Q?ca\x66=C3=A9?=\"",
+            "=?UTF-8?Q?ca\x66=C3=A9?=",
             &[MultipartStrict, InvalidQuoting],
         ),
         (r#"name="=?UTF-8?X?notes?=""#, "=?UTF-8?X?notes?=", &[]),
