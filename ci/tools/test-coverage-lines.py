@@ -32,6 +32,7 @@ print("LCOV source path merging: ok")
 # The normal coverage entry point supplies the syntax helper. Keep the original
 # two-argument invocation useful to callers that only test LCOV normalization.
 if len(sys.argv) > 2:
+    import hashlib
     import json
 
     with tempfile.TemporaryDirectory() as directory:
@@ -81,6 +82,12 @@ if len(sys.argv) > 2:
         assert report["unresolved_mixed"][name] == [11, 14]
         assert report["excluded"]["crates/engine/src/program/mod.rs"] == {"3": "const-item"}
         assert report["raw_profiles"]["unit"][name]["10"] == 0
+        assert report["input_sha256"]["combined"] == hashlib.sha256(lcov.read_bytes()).hexdigest()
+        assert (report["input_sha256"]["profiles"]["unit"]
+                == hashlib.sha256(lcov.read_bytes()).hexdigest())
+        assert report["profile_source_inventory"]["unit"][-1]["selected"] is None
+        assert report["counter_sources"][name]["1"] == ["unit"]
+        assert report["counter_sources"][name]["10"] == []
         assert (root / "engine-missing-lines.txt").read_text() == (
             "engine: 3/8 lines covered\nUncovered lines:\n"
             "crates/engine/src/lib.rs: 7, 10, 13\n"
@@ -93,9 +100,17 @@ if len(sys.argv) > 2:
                           encoding="utf-8")
         subprocess.run(
             [sys.executable, "-I", str(helper), str(lcov), str(root), "--source-root", str(root),
-             "--scope-helper", sys.argv[2], "--profile", f"normal={normal}"], check=True)
+             "--scope-helper", sys.argv[2], "--profile", f"normal={normal}",
+             "--profile", f"fault={lcov}"], check=True)
         report = json.loads((root / "rust-line-attribution.json").read_text())
+        assert report["input_sha256"] == {
+            "combined": hashlib.sha256(lcov.read_bytes()).hexdigest(),
+            "profiles": {"fault": hashlib.sha256(lcov.read_bytes()).hexdigest(),
+                         "normal": hashlib.sha256(normal.read_bytes()).hexdigest()},
+        }
         assert report["unresolved_profile"][name] == [12]
+        assert report["counter_sources"][name]["1"] == ["fault", "normal"]
+        assert report["counter_sources"][name]["12"] == ["fault"]
         assert "engine: 2/8 lines covered" in (root / "engine-missing-lines.txt").read_text()
         invalid = root / "invalid.rs"
         invalid.write_text("fn broken( {", encoding="utf-8")
@@ -265,4 +280,51 @@ if len(sys.argv) > 2:
                       'macro_rules! m { (include) => { 1 }; }'):
             source.write_text(value, encoding="utf-8")
             subprocess.run(command, check=True)
+    # Each input can change between opens: all attribution must describe the
+    # first captured bytes, including when a profile path changes independently.
+    import runpy
+    from unittest.mock import patch
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        for crate in ("engine", "module"):
+            source = root / f"crates/{crate}/src/lib.rs"
+            source.parent.mkdir(parents=True)
+            source.write_text("fn production() {}\n", encoding="utf-8")
+        combined, profile = root / "combined.lcov", root / "profile.lcov"
+        original = (b"SF:crates/engine/src/lib.rs\nDA:1,1\nend_of_record\n"
+                    b"SF:crates/module/src/lib.rs\nDA:1,1\nend_of_record\n")
+        replacement = (b"SF:crates/engine/src/lib.rs\nDA:1,0\nend_of_record\n"
+                       b"SF:crates/module/src/lib.rs\nDA:1,0\nend_of_record\n"
+                       b"SF:/foreign/other.rs\nend_of_record\n")
+        combined.write_bytes(original)
+        profile.write_bytes(original)
+        reads = {combined: 0, profile: 0}
+        real_read_bytes, real_read_text = pathlib.Path.read_bytes, pathlib.Path.read_text
+
+        def captured_bytes(path):
+            if path in reads:
+                reads[path] += 1
+                return original if reads[path] == 1 else replacement
+            return real_read_bytes(path)
+
+        def captured_text(path, *args, **kwargs):
+            if path in reads:
+                return captured_bytes(path).decode("utf-8")
+            return real_read_text(path, *args, **kwargs)
+
+        arguments = [str(helper), str(combined), str(root), "--source-root", str(root),
+                     "--scope-helper", sys.argv[2], "--profile", f"normal={profile}"]
+        with (patch.object(pathlib.Path, "read_bytes", captured_bytes),
+              patch.object(pathlib.Path, "read_text", captured_text),
+              patch.object(sys, "argv", arguments)):
+            runpy.run_path(str(helper), run_name="__main__")
+        report = json.loads((root / "rust-line-attribution.json").read_text())
+        digest = hashlib.sha256(original).hexdigest()
+        assert reads == {combined: 1, profile: 1}
+        assert report["input_sha256"] == {"combined": digest, "profiles": {"normal": digest}}
+        assert report["raw_combined"]["crates/engine/src/lib.rs"]["1"] == 1
+        assert report["raw_profiles"]["normal"]["crates/engine/src/lib.rs"]["1"] == 1
+        assert len(report["combined_source_inventory"]) == 2
+        assert len(report["profile_source_inventory"]["normal"]) == 2
     print("production scope and raw attribution: ok")
