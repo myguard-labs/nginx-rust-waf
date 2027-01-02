@@ -1918,11 +1918,21 @@ fn file_limit_counts_the_initial_file_and_each_include() {
         bytes: b"Include extra.conf\n".as_slice().into(),
     };
     let limits = Limits {
-        files: 1,
+        files: 0,
         ..Limits::default()
     };
     let error = load(source(), &files, &Support::crs(), &limits).unwrap_err();
-    assert!(error.message.contains("more than 1 files"), "{error}");
+    assert_eq!((&*error.file, error.line), ("main.conf", 0));
+    assert_eq!(error.message, "more than 0 files");
+
+    let limits = Limits { files: 1, ..limits };
+    let error = load(source(), &files, &Support::crs(), &limits).unwrap_err();
+    assert_eq!((&*error.file, error.line), ("main.conf", 1));
+    assert_eq!(
+        error.message,
+        "cannot include extra.conf: more than 1 files"
+    );
+
     let limits = Limits { files: 2, ..limits };
     assert_eq!(
         load(source(), &files, &Support::crs(), &limits)
